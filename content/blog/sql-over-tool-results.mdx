@@ -1,0 +1,289 @@
+---
+title: Your agent already knows SQL. Let the database do the math.
+description: When a tool returns 500 rows, keep them out of the context window. Store the result, show the model its shape, and let it ask in SQL. What that buys, what each gain costs, and a script to check the numbers.
+date: 2026-11-30
+tags: [agents, harness, sql]
+projects: [Cue, Kosh]
+---
+
+When a tool returns 500 rows, do not hand them to the model. Store them, show the model what they look like, and let it ask its questions in SQL.
+
+Cue, the agent system I build at work, treats every tool result this way. The usual harness puts all 500 rows in the context window and lets the model count by reading. Models count badly. A study of 205 models found that the median one loses an exact count at about 50 items.[^count]
+
+<Diagram title="A walk-through of one question. The user asks how many of the last 500 pull requests were merged within a day. The tool result, 500 rows and 144 kilobytes, lands in the store under a reference. The model receives a 3 kilobyte envelope that describes it: 500 rows, 11 fields, 335 merged, 141 open, 24 closed. The model writes one SQL query. The engine in the store runs it and stores the answer, 242, as a new reference. The model replies that 242 of 335 were merged within a day, and a chart reads the same reference. The model read 10 of the 500 rows." caption="One question, start to finish. The rows stop at the store. The model reads a description, writes a query and reports what the engine counted.">
+  <svg viewBox="0 0 760 420" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="8" y="8" width="744" height="356" rx="10" />
+      <path d="M8 40H752M380 40V364" opacity="0.6" />
+    </g>
+    <g fill="currentColor" opacity="0.35">
+      <circle cx="26" cy="24" r="4" />
+      <circle cx="40" cy="24" r="4" />
+      <circle cx="54" cy="24" r="4" />
+    </g>
+    <text x="380" y="28" fill="currentColor" fontSize="11" textAnchor="middle" opacity="0.6">one question, one agent run</text>
+    <g fill="currentColor" fontSize="10" letterSpacing="1.5" opacity="0.6">
+      <text x="24" y="62">THE MODEL SEES</text>
+      <text x="396" y="62">THE STORE HOLDS</text>
+    </g>
+
+    <g fill="currentColor">
+      <g className="demo__s1" style={{ fontFamily: "var(--font-sans-stack)" }}>
+        <rect x="24" y="74" width="340" height="46" rx="8" fillOpacity="0.1" />
+        <text x="36" y="93" fontSize="11.5">How many of the last 500 pull requests</text>
+        <text x="36" y="109" fontSize="11.5">were merged within a day?</text>
+      </g>
+
+      <g className="demo__s2">
+        <text x="396" y="88" fontSize="12">github_prs_list</text>
+        <text x="396" y="104" fontSize="10" opacity="0.65">ref://0841a8e01a31 · 500 rows · 144 KB</text>
+        <g fillOpacity="0.22">
+          <rect x="396" y="114" width="340" height="5" rx="2" />
+          <rect x="396" y="123" width="318" height="5" rx="2" />
+          <rect x="396" y="132" width="340" height="5" rx="2" />
+          <rect x="396" y="141" width="296" height="5" rx="2" />
+          <rect x="396" y="150" width="330" height="5" rx="2" />
+          <rect x="396" y="159" width="340" height="5" rx="2" />
+          <rect x="396" y="168" width="306" height="5" rx="2" />
+        </g>
+        <text x="736" y="188" fontSize="10" textAnchor="end" opacity="0.65">… 493 more rows</text>
+      </g>
+
+      <text className="demo__s3" x="24" y="140" fontSize="11.5" fill="var(--accent)" style={{ fontFamily: "var(--font-sans-stack)" }}>Reading the envelope, writing a query…</text>
+
+      <g className="demo__s4">
+        <rect x="24" y="152" width="340" height="70" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="36" y="170" fontSize="9.5" letterSpacing="1.2" opacity="0.6">ENVELOPE · 3 KB</text>
+        <text x="36" y="190" fontSize="11.5">500 rows · 11 fields · 10 sample rows</text>
+        <text x="36" y="208" fontSize="11.5">merged 335 · open 141 · closed 24</text>
+      </g>
+
+      <g className="demo__s5">
+        <rect x="24" y="232" width="340" height="56" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="36" y="254" fontSize="10.5">SELECT count(*) FILTER (WHERE mergedAt</text>
+        <text x="36" y="272" fontSize="10.5">  - createdAt &lt; INTERVAL 24 HOUR) FROM prs</text>
+      </g>
+
+      <g className="demo__s6">
+        <rect x="396" y="204" width="340" height="62" rx="8" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        <text x="408" y="222" fontSize="9.5" letterSpacing="1.2" opacity="0.6">THE ENGINE RAN IT</text>
+        <text x="408" y="250" fontSize="20" fontWeight="600" fill="var(--accent)">242</text>
+        <text x="724" y="250" fontSize="10" textAnchor="end" opacity="0.65">stored as ref://9c2e… · 1 row</text>
+      </g>
+
+      <g className="demo__s7">
+        <g style={{ fontFamily: "var(--font-sans-stack)" }}>
+          <rect x="24" y="298" width="340" height="52" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+          <text x="36" y="319" fontSize="11.5">242 of 335 were merged within a day,</text>
+          <text x="36" y="336" fontSize="11.5">which is 72.2%.</text>
+        </g>
+        <text x="396" y="298" fontSize="9.5" letterSpacing="1.2" opacity="0.6">A CHART READS THE SAME REFERENCE</text>
+        <rect x="396" y="310" width="340" height="10" rx="5" fillOpacity="0.15" />
+        <rect x="396" y="310" width="245" height="10" rx="5" fill="var(--accent)" />
+        <text x="736" y="340" fontSize="11" textAnchor="end">72.2%</text>
+      </g>
+    </g>
+
+    <g fill="currentColor" fontSize="11" letterSpacing="1.5">
+      <text x="8" y="397" opacity="0.6">IN THE CONTEXT</text>
+      <text x="168" y="397" fill="var(--accent)">ENVELOPE, QUERY, ANSWER</text>
+      <text x="716" y="397" textAnchor="end" opacity="0.6">ROWS THE MODEL READ</text>
+    </g>
+    <text x="752" y="399" fill="var(--accent)" fontSize="17" fontWeight="600" textAnchor="end">10</text>
+  </svg>
+</Diagram>
+
+## What the model sees
+
+I measured this on public data: the 500 most recent pull requests in DuckDB's repository, on 30 November 2026. The numbers come from [a short script](/blog/sql-over-tool-results/measure.mjs) written for this post. None of it is Cue's code or Cue's data.
+
+| Handed to the model | Size | Rough tokens[^tokens] |
+| --- | --- | --- |
+| GitHub's raw response | 8,531 KB | 2.2 million |
+| A trimmed tool result, eleven fields per row | 143.8 KB | 36,800 |
+| The envelope | 3.1 KB | 800 |
+
+The envelope describes the result and leaves the rows behind. This one is shortened:
+
+```json
+{
+  "ref": "ref://0841a8e01a31",
+  "source": "github_prs_list",
+  "count": 500,
+  "fields": [
+    "state: VARCHAR",
+    "createdAt: TIMESTAMP WITH TIME ZONE",
+    "mergedAt: TIMESTAMP WITH TIME ZONE",
+    "labels: STRUCT(\"name\" VARCHAR)[]",
+    "… seven more"
+  ],
+  "aggregates": {
+    "state": { "merged": 335, "open": 141, "closed": 24 },
+    "createdAt": { "min": "2026-11-18", "max": "2026-11-30" }
+  },
+  "data": ["… the first 10 rows, for shape only …"]
+}
+```
+
+The reference is a hash of the content, so any number can be traced to the bytes behind it. The field list includes nested shapes, so the model writes the right `UNNEST` on the first try. The aggregates answer easy questions before any query runs, and they give later answers something to be checked against.
+
+Cue builds an envelope like this for every structured result, and no tool has to opt in. My script copies the shape from [Cue's docs](https://cue.faethtx.io/docs/product/data-pipeline). Cue runs inside Faeth and its code is not public.
+
+## One tool, every cut
+
+The model gets one query tool. It takes named references and SQL, and the names become table names:
+
+```ts
+data_query({
+  sources: { prs: "ref://0841a8e01a31", contributors: "ref://…" },
+  sql: "SELECT … FROM prs p LEFT JOIN contributors c ON …",
+})
+```
+
+Here a second tool call had fetched the repository's top 100 contributors. Neither tool knows about the other, and the model joins their results:
+
+```sql
+SELECT CASE WHEN c.login IS NULL THEN 'outside top 100' ELSE 'top-100 contributor' END AS author_group,
+       count(*) AS prs,
+       round(100.0 * count(*) FILTER (WHERE p.state = 'merged') / count(*), 0) AS merged_pct,
+       round(median(epoch(p.mergedAt - p.createdAt)) / 3600.0, 1) AS median_hours_to_merge
+FROM prs p LEFT JOIN contributors c ON c.login = p.author
+GROUP BY 1 ORDER BY prs DESC
+```
+
+| author_group | prs | merged_pct | median_hours_to_merge |
+| --- | --- | --- | --- |
+| top-100 contributor | 399 | 78 | 6.1 |
+| outside top 100 | 101 | 22 | 25.4 |
+
+Read that with care. It covers thirteen days of one project, and an open pull request counts as unmerged.
+
+The same tool pulled the first word out of each title with a regular expression. It unnested the label arrays and queried an earlier query's answer. Six queries came to 1.4 KB of SQL and 2.0 KB of answers. With the envelope, the exchange is **6.5 KB against 143.8 KB** of rows.
+
+I teach the model almost nothing. It has read more SQL than any spec I could write, and DuckDB already has medians, window functions, regular expressions and nested types. Vercel and Braintrust measured the same effect on GitHub data. Their SQL agent scored 100% on about 155,000 tokens. Agents with a shell or with file tools scored 53% and 63% on more than a million.[^vercel]
+
+## What it buys, and what each gain costs
+
+<Diagram title="Fetch once, ask many. The tool list_prs, with only the parameters that limit the fetch (repo, state, since), is called once. Its 500 rows are stored under one reference with a SQL engine. Four questions then light up in turn, each a query on the stored result: count by state, 90th percentile hours to merge, join with contributors, slowest day." caption="The tool is called once, with only the parameters that limit the fetch. Every question after that is a query on the stored result.">
+  <svg viewBox="0 0 760 300" aria-hidden="true">
+    <g fill="currentColor" fontSize="12" letterSpacing="1.5" opacity="0.7">
+      <text x="20" y="24">FETCH ONCE</text>
+      <text x="560" y="24">ASK MANY</text>
+    </g>
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="20" y="110" width="180" height="80" rx="6" />
+      <rect x="290" y="110" width="180" height="80" rx="6" stroke="var(--accent)" strokeWidth="2" />
+      <path className="flow__wire" d="M200 150H290" />
+    </g>
+    <circle r="4" className="flow__dot"><animateMotion dur="2.2s" repeatCount="indefinite" path="M200 150H290" /></circle>
+    <g fill="currentColor" fontSize="15" textAnchor="middle">
+      <text x="110" y="146">list_prs</text>
+      <text x="380" y="146" fill="var(--accent)">ref://0841…</text>
+    </g>
+    <g fill="currentColor" fontSize="12" textAnchor="middle" opacity="0.75">
+      <text x="110" y="166">repo · state · since</text>
+      <text x="380" y="166">500 rows · SQL engine</text>
+      <text x="110" y="212">only what limits the fetch</text>
+      <text x="380" y="212">stored once</text>
+    </g>
+
+    <g fontSize="12.5" textAnchor="middle">
+      <g className="flow__step" style={{ "--i": 0 }}>
+        <path d="M470 150C515 150 515 54 560 54" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="560" y="36" width="180" height="36" rx="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <text x="650" y="58" fill="currentColor">count by state</text>
+      </g>
+      <g className="flow__step" style={{ "--i": 2 }}>
+        <path d="M470 150C515 150 515 118 560 118" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="560" y="100" width="180" height="36" rx="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <text x="650" y="122" fill="currentColor">p90 hours to merge</text>
+      </g>
+      <g className="flow__step" style={{ "--i": 4 }}>
+        <path d="M470 150C515 150 515 182 560 182" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="560" y="164" width="180" height="36" rx="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <text x="650" y="186" fill="currentColor">join with contributors</text>
+      </g>
+      <g className="flow__step" style={{ "--i": 6 }}>
+        <path d="M470 150C515 150 515 246 560 246" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="560" y="228" width="180" height="36" rx="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <text x="650" y="250" fill="currentColor">slowest day</text>
+      </g>
+    </g>
+    <text x="280" y="290" fill="currentColor" fontSize="12" textAnchor="middle" opacity="0.7">each question is a query on the stored result; the API is called once</text>
+  </svg>
+</Diagram>
+
+Each gain has a price, so here they are side by side.
+
+| Gain | Why | Price |
+| --- | --- | --- |
+| Tools only have to fetch | Sorting, grouping and field picking leave every tool's schema and live in one query tool | A large source must still filter on its own side |
+| The model asks after it has seen the data | It reads the envelope, then decides how to slice. Follow-ups reuse the same stored result, so the numbers agree | A stored result is a snapshot, and it ages |
+| The engine does the arithmetic | Counts, medians and joins are computed, and the SQL sits next to the number | A query can be wrong and look right |
+| It works on tools I did not write | I cannot add `group_by` to someone else's MCP server, but I can store what it returns | Only tables fit. A question that needs judgement per row needs reading, or code |
+| One reference serves everything | Charts read it, so no number is retyped. Sub-agents pass it along. Cue's dashboards rerun the same queries with no model call | I now run a query engine, and its settings alone are not a sandbox[^duckdb] |
+| The context stays small | 6.5 KB where the rows were 143.8 KB | Small results cost more this way. One team measured more than double at 288 rows[^logfire] |
+
+Two rows need more than a cell.
+
+### Tools only have to fetch
+
+`list_issues` in GitHub's official MCP server takes eleven parameters. Six say which issues to fetch. The other five sort, trim and page the answer, and there is still no way to count, group or join. Each tool's author has to guess every cut the model will want.
+
+With a query layer above the tools, the guessing stops. The tool keeps what limits the fetch: scope, time window, state, search text and a hard row limit. Everything that only reshapes the answer goes to SQL, where every tool shares it.
+
+The AWS CLI has worked this way for years. It has server-side `--filter` and client-side `--query`, and its docs tell you to combine them.[^aws] The agent version adds a stored result, so the model can ask again and join.
+
+The limit is real. Fetching more than the question needs costs quota, and it copies data nobody asked for into a store. One GitHub project went the other way in 2026. It removed a generic `jq` parameter from its MCP tools and sent agents back to native filters.[^ghaw]
+
+### A query can be wrong and look right
+
+My own run has two examples. I counted pull requests per label:
+
+```sql
+SELECT l.name AS label, count(*) AS n
+FROM prs, UNNEST(labels) AS t(l) GROUP BY 1
+```
+
+Each row is correct. Add the column up and you get 225, for 207 labelled pull requests. A pull request with two labels became two rows, and nothing warned.
+
+The second was in my first draft. I tested "within a day" with `date_diff('hour', createdAt, mergedAt) < 24`. That function counts the hour marks crossed, so 23 hours and 50 minutes can score 24. It returned 241, and the right answer is 242. A review caught it.
+
+SQL does not remove errors. It replaces a miscount that leaves no trace with logic that someone can read. The envelope helps too: it said 335 merged before any query ran, so a query that says 352 is wrong on its face.
+
+## When to use which
+
+| | Rows in context | Purpose-built tool | SQL over references | Model-written code |
+| --- | --- | --- | --- | --- |
+| Best for | Small results | Questions you know in advance | Open questions over tables | Loops, writes, judgement per row |
+| Who computes | The model | Your code | The engine | The model's code |
+| What you lock down | Nothing | Nothing | An engine | A code sandbox |
+
+A purpose-built tool is hard to beat for a question you can predict. An early prototype of Kosh, my portfolio tracker, had a `financial_trend` tool that returned about 95 tokens whether the database held five quarters or eighty.
+
+Model-written code is more general than SQL. Anthropic's [code execution with MCP](https://www.anthropic.com/engineering/code-execution-with-mcp) and Cloudflare's [Code Mode](https://blog.cloudflare.com/code-mode/) let the model loop, branch and call tools from a script. A code sandbox could even run DuckDB inside itself. SQL alone is a smaller thing to trust: one statement type, easy to restrict and quick to read in a trace.
+
+## Credit
+
+- Pydantic AI's [data analyst example](https://pydantic.dev/docs/ai/examples/data-analytics/data-analyst/) is the closest prior work I found. It stores results as references and runs DuckDB SQL over them, one at a time.
+- Hermann Schmidt at InnoQ [loaded Salesforce results into a per-conversation DuckDB](https://www.innoq.com/en/blog/2025/09/llm-mit-in-memory-db/) in 2025.
+- Scott Frees's [ResourceLink paper](https://arxiv.org/abs/2510.05968) describes the envelope: preview rows, a link and metadata.
+- A [proposal on the LangChain forum](https://forum.langchain.com/t/structured-query-over-withheld-large-tool-results-a-lossless-alternative-to-clearing-summarizing/4497) argues for a query language smaller than SQL, because less power means fewer confident wrong queries. My two wrong queries support it. I kept SQL because joins and window functions are what make the layer worth having.
+
+I could not find the whole set described in one place. That set is automatic capture of every result, joins across tools, references passed between agents, and charts that render from the reference.
+
+[The script](/blog/sql-over-tool-results/measure.mjs) is under 200 lines. It builds the envelope, runs the queries, shows both wrong ones, and takes any public repository as an argument.
+
+[^count]: Dai and Fan, ["A minimal probe of task modeling in language models"](https://arxiv.org/abs/2605.02028), 2026. The median of 205 models stops returning exact counts at about 50 items, and the best at 627.
+
+[^tokens]: Bytes divided by four. JSON usually costs more tokens than that, so these are low.
+
+[^vercel]: Vercel and Braintrust, ["Testing if bash is all you need"](https://vercel.com/blog/testing-if-bash-is-all-you-need), January 2026. They report that the gap narrowed after they fixed their tools and their eval.
+
+[^duckdb]: DuckDB's ["Securing DuckDB"](https://duckdb.org/docs/stable/operations_manual/securing_duckdb/overview) page says to treat SQL like code and to isolate the process.
+
+[^logfire]: Pydantic Logfire, ["Agent Sandboxes: large results"](https://pydantic.dev/docs/logfire/agent-sandboxes/large-results/): about 10,000 input tokens with plain tool calls against about 22,600, at 288 rows.
+
+[^aws]: AWS CLI user guide, ["Filtering output in the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-filter.html).
+
+[^ghaw]: github/gh-aw, ["Remove jq filter support from MCP server tools"](https://github.com/github/gh-aw/pull/14887), February 2026.
