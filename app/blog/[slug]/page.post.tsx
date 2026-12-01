@@ -32,7 +32,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       canonical: path,
       types: { "text/markdown": [{ url: `${path}index.md`, title: "This post as markdown" }] },
     },
-    robots: post.draft ? { index: false, follow: false } : undefined,
+    // Only a draft overrides robots. A published post must not set the key at
+    // all, or it would drop the site-wide rule that allows large previews.
+    ...(post.draft ? { robots: { index: false, follow: false } } : {}),
     openGraph: {
       type: "article",
       url: path,
@@ -95,6 +97,16 @@ export default async function PostPage({ params }: Props) {
     publisher: { "@id": `${site.url}/#person` },
     isPartOf: { "@id": `${site.url}/#website` },
     ...(post.linkedin ? { discussionUrl: post.linkedin } : {}),
+  };
+  // The trail search engines show in place of the raw URL.
+  const breadcrumbs = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: `${site.url}/` },
+      { "@type": "ListItem", position: 2, name: "Blog", item: `${site.url}/blog/` },
+      { "@type": "ListItem", position: 3, name: post.title, item: url },
+    ],
   };
 
   return (
@@ -254,7 +266,7 @@ export default async function PostPage({ params }: Props) {
         </article>
       </main>
       <BlogFooter markdown={`${postPath(post.slug)}index.md`} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([jsonLd, breadcrumbs]).replace(/</g, "\\u003c") }} />
     </>
   );
 }

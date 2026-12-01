@@ -43,7 +43,7 @@ export const site = {
   newsletter: { provider: "buttondown", username: "" as string },
   // Umami. The script is added to production builds only, and only once a
   // website ID is set. Clicks are counted through data-umami-event attributes.
-  analytics: { provider: "umami", websiteId: "" as string, src: "https://cloud.umami.is/script.js" },
+  analytics: { provider: "umami", websiteId: "93d75ef4-5c37-4ea6-b007-af87080063e0" as string, src: "https://cloud.umami.is/script.js" },
 } as const;
 
 export const facts = [

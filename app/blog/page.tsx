@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { BlogFooter, BlogHeader, PostList, Subscribe } from "@/components/blog";
-import { blogPath, getPosts } from "@/lib/blog";
+import { blogPath, getPosts, lastModified, postUrl } from "@/lib/blog";
 import { site, writing } from "@/lib/site";
 
 const title = `${writing.eyebrow} — ${site.name}`;
@@ -32,6 +32,26 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 export default function BlogIndex() {
   const posts = getPosts();
+  // Tells search engines this page is a blog and which posts belong to it.
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Blog",
+    "@id": `${site.url}${blogPath}#blog`,
+    url: `${site.url}${blogPath}`,
+    name: title,
+    description: writing.lede,
+    inLanguage: "en",
+    publisher: { "@id": `${site.url}/#person` },
+    isPartOf: { "@id": `${site.url}/#website` },
+    blogPost: posts.map((post) => ({
+      "@type": "BlogPosting",
+      "@id": `${postUrl(post.slug)}#article`,
+      url: postUrl(post.slug),
+      headline: post.title,
+      datePublished: post.date,
+      dateModified: lastModified(post),
+    })),
+  };
 
   return (
     <>
@@ -75,6 +95,7 @@ export default function BlogIndex() {
         </section>
       </main>
       <BlogFooter markdown={`${blogPath}index.md`} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
     </>
   );
 }
