@@ -1,0 +1,231 @@
+---
+title: Before the MCP server, give every page a Markdown twin
+description: An agent on a content site has to find a page, read it and follow its links. Plain HTTP does all three. How TheMovieBrowser.com serves a Markdown version of every page, what I measured, what broke, and when you still need MCP.
+date: 2026-12-01
+tags: [agents, web, markdown]
+projects: [TheMovieBrowser.com]
+---
+
+An agent on a content site has to do three things: find the right page, read it, and follow its links. Plain HTTP already does all three. So before you build an MCP server for your site, serve a Markdown version of every page at the same URL plus `.md`.
+
+I did this on [TheMovieBrowser.com](https://themoviebrowser.com), my movie and TV site. The Inception page is 313 KB of HTML. Its Markdown twin is 4.2 KB, and it tells an agent more.
+
+<Diagram title="A walk-through of one question. The user asks where to watch Inception and what else its director has made. The agent sends four plain GET requests. First llms.txt, 1.3 kilobytes, which says to append .md to any page and gives a search URL. Then search.md with the query inception, 1.2 kilobytes, ten results. Then the movie's Markdown page, 4.2 kilobytes, with seven ratings, twelve cast members and where to watch. Then the director's Markdown page, 7.4 kilobytes. The agent answers. It read 14.1 kilobytes in four requests. One HTML page of the same site is 313 kilobytes." caption="One question, four GET requests. Every answer is Markdown, and every link in it leads to more Markdown.">
+  <svg viewBox="0 0 760 420" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="8" y="8" width="744" height="356" rx="10" />
+      <path d="M8 40H752M380 40V364" opacity="0.6" />
+    </g>
+    <g fill="currentColor" opacity="0.35">
+      <circle cx="26" cy="24" r="4" />
+      <circle cx="40" cy="24" r="4" />
+      <circle cx="54" cy="24" r="4" />
+    </g>
+    <text x="380" y="28" fill="currentColor" fontSize="11" textAnchor="middle" opacity="0.6">one question, no MCP server</text>
+    <g fill="currentColor" fontSize="10" letterSpacing="1.5" opacity="0.6">
+      <text x="24" y="62">THE AGENT ASKS</text>
+      <text x="396" y="62">THE SITE ANSWERS</text>
+    </g>
+
+    <g fill="currentColor">
+      <g className="demo__s1" style={{ fontFamily: "var(--font-sans-stack)" }}>
+        <rect x="24" y="74" width="340" height="46" rx="8" fillOpacity="0.1" />
+        <text x="36" y="93" fontSize="11.5">Where can I watch Inception, and what</text>
+        <text x="36" y="109" fontSize="11.5">else has its director made?</text>
+      </g>
+
+      <g className="demo__s2">
+        <text x="24" y="148" fontSize="11">GET /llms.txt</text>
+        <rect x="396" y="74" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="95" fontSize="11.5">llms.txt</text>
+        <text x="724" y="95" fontSize="10" textAnchor="end" opacity="0.65">1.3 KB</text>
+        <text x="408" y="114" fontSize="10" opacity="0.65">append .md to any page · search.md?q=</text>
+      </g>
+
+      <text className="demo__s3" x="24" y="254" fontSize="11.5" fill="var(--accent)" style={{ fontFamily: "var(--font-sans-stack)" }}>Following the links, one page at a time…</text>
+
+      <g className="demo__s4">
+        <text x="24" y="174" fontSize="11">GET /search.md?q=inception</text>
+        <rect x="396" y="136" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="157" fontSize="11.5">search.md?q=inception</text>
+        <text x="724" y="157" fontSize="10" textAnchor="end" opacity="0.65">1.2 KB</text>
+        <text x="408" y="176" fontSize="10" opacity="0.65">10 results, each a link to a .md page</text>
+      </g>
+
+      <g className="demo__s5">
+        <text x="24" y="200" fontSize="11">GET /movie/27205/inception.md</text>
+        <rect x="396" y="198" width="340" height="54" rx="8" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        <text x="408" y="219" fontSize="11.5" fill="var(--accent)">inception.md</text>
+        <text x="724" y="219" fontSize="10" textAnchor="end" opacity="0.65">4.2 KB</text>
+        <text x="408" y="238" fontSize="10" opacity="0.65">7 ratings · 12 cast · where to watch</text>
+      </g>
+
+      <g className="demo__s6">
+        <text x="24" y="226" fontSize="11">GET /person/525/christopher-nolan.md</text>
+        <rect x="396" y="260" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="281" fontSize="11.5">christopher-nolan.md</text>
+        <text x="724" y="281" fontSize="10" textAnchor="end" opacity="0.65">7.4 KB</text>
+        <text x="408" y="300" fontSize="10" opacity="0.65">biography · films, each a .md link</text>
+      </g>
+
+      <g className="demo__s7">
+        <g style={{ fontFamily: "var(--font-sans-stack)" }}>
+          <rect x="24" y="270" width="340" height="80" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+          <text x="36" y="292" fontSize="11.5">It streams on Prime Video and JioHotstar</text>
+          <text x="36" y="308" fontSize="11.5">in India. Christopher Nolan also directed</text>
+          <text x="36" y="324" fontSize="11.5">Interstellar, Oppenheimer and The Odyssey.</text>
+        </g>
+        <text x="396" y="342" fontSize="9.5" letterSpacing="1.2" opacity="0.6">NO HTML PAGE WAS LOADED</text>
+      </g>
+    </g>
+
+    <g fill="currentColor" fontSize="11" letterSpacing="1.5">
+      <text x="8" y="397" opacity="0.6">FOUR REQUESTS</text>
+      <text x="168" y="397" fill="var(--accent)">14.1 KB READ</text>
+      <text x="660" y="397" textAnchor="end" opacity="0.6">ONE HTML PAGE</text>
+    </g>
+    <text x="752" y="399" fill="var(--accent)" fontSize="17" fontWeight="600" textAnchor="end">313 KB</text>
+  </svg>
+</Diagram>
+
+## Step 1: build the twin from your data
+
+Do not convert your HTML. Render the Markdown from the same database rows the page uses. I measured three pages with [a short script](/blog/markdown-pages-for-agents/measure.mjs); this is the movie page.
+
+| What an agent could read | Size | Rough tokens[^tokens] |
+| --- | --- | --- |
+| The HTML as served | 312.6 KB | 80,000 |
+| That HTML through a standard converter | 14.0 KB | 3,600 |
+| The Markdown twin | 4.2 KB | 1,100 |
+
+Published savings of 80% to 99% compare Markdown with raw HTML.[^savings] The fair comparison is the middle row, because most fetch tools convert HTML before the model reads it. So the twin is 3.3 times smaller. What it contains matters more than that:
+
+- The converted page opens with a kilobyte of menus and carries 160 links. The twin has 28, and an agent can use every one.
+- The served HTML holds five rating sources. The twin holds all seven.
+- Cast and director links point at other `.md` pages, so an agent that follows one stays on Markdown.
+
+Assistants read the HTML as served. In a June 2026 test, ChatGPT, Claude, Gemini and Perplexity ran no JavaScript.[^js] Whatever your page loads later, an agent misses. A twin built from the data has no such gap.
+
+## Step 2: add an index and a search URL
+
+`/llms.txt` is a Markdown file at the site root that says what the site is and where to start.[^llms] Mine is 1.3 KB. Shortened:
+
+```markdown
+# The Movie Browser
+
+> Clean markdown for every title, person, and topic is available
+> by appending `.md` to any page URL.
+
+## Discovery
+
+- [Browse](https://themoviebrowser.com/browse.md): popular titles
+- [Topics index](https://themoviebrowser.com/topics.md): genres, countries, languages, themes
+- [Search](https://themoviebrowser.com/search.md?q=QUERY): ranked markdown results for any query
+```
+
+The last line is the closest thing here to a tool. An MCP server would describe search with a name and a JSON schema. Here it is a URL with a hole in it, and anything that can fetch a page can call it.
+
+Keep your hopes for the file low. Ahrefs studied 137,000 sites and found that 97% of `llms.txt` files got no requests at all in May 2026. Google Search says it ignores the file.[^ahrefs] Among the AI clients that did fetch one, a coding agent outranked every AI search bot. The file is cheap, so I keep it.
+
+## Step 3: help agents find the twin
+
+This is the weakest step, because no signal is sure to be read.
+
+- A link in the page head: `<link rel="alternate" type="text/markdown" href="…/inception.md">`. I found no evidence that any agent follows it yet.
+- A line in `robots.txt` for crawlers you want on the twins: `Allow: /*.md$`.
+- Content negotiation. The same URL returns Markdown when the request says `Accept: text/markdown`. In February 2026, three of seven coding agents sent that header: Claude Code, Cursor and OpenCode.[^checkly]
+
+I serve the suffix and have not added negotiation yet. The suffix is a plain URL. It caches without `Vary: Accept`, and one twin can link to another. Negotiation needs no hint at all, so do both if you can.
+
+Something works. In one week of July, Anthropic's search crawler read about 24,500 twins. I cannot tell which signal led it there.
+
+## Step 4: make it cheap, and keep it out of search
+
+<Diagram title="Two paths to the same movie. The HTML page: a GET request leads to a server render, with upstream calls when data is stale, and returns 313 kilobytes of HTML. The Markdown twin: a GET request leads to one Postgres read, cached at the edge for a day, and returns 4.2 kilobytes of Markdown." caption="The same movie, two ways. The lower path does one database read and nothing else.">
+  <svg viewBox="0 0 760 250" aria-hidden="true">
+    <g fill="currentColor" fontSize="12" letterSpacing="1.5" opacity="0.7">
+      <text x="20" y="24">THE HTML PAGE</text>
+      <text x="20" y="144">THE MARKDOWN TWIN</text>
+    </g>
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="20" y="40" width="200" height="50" rx="6" />
+      <rect x="290" y="40" width="180" height="50" rx="6" />
+      <rect x="540" y="40" width="200" height="50" rx="6" />
+      <path className="flow__wire" d="M220 65H290M470 65H540" />
+    </g>
+    <g fill="none" stroke="var(--accent)" strokeWidth="2">
+      <rect x="20" y="160" width="200" height="50" rx="6" />
+      <rect x="290" y="160" width="180" height="50" rx="6" />
+      <rect x="540" y="160" width="200" height="50" rx="6" />
+      <path className="flow__wire" d="M220 185H290M470 185H540" />
+    </g>
+    <circle r="4" className="flow__dot"><animateMotion dur="5s" repeatCount="indefinite" path="M220 65H540" /></circle>
+    <circle r="4" className="flow__dot"><animateMotion dur="1.4s" repeatCount="indefinite" path="M220 185H540" /></circle>
+    <g fill="currentColor" fontSize="13" textAnchor="middle">
+      <text x="120" y="70">GET …/inception</text>
+      <text x="380" y="70">server render</text>
+      <text x="640" y="70">313 KB of HTML</text>
+      <text x="120" y="190">GET …/inception.md</text>
+      <text x="380" y="190">one Postgres read</text>
+      <text x="640" y="190" fill="var(--accent)">4.2 KB of Markdown</text>
+    </g>
+    <g fill="currentColor" fontSize="11.5" textAnchor="middle" opacity="0.75">
+      <text x="380" y="110">plus upstream calls when data is stale</text>
+      <text x="380" y="230">cached at the edge for a day</text>
+    </g>
+  </svg>
+</Diagram>
+
+- Make it read only. A twin request runs one database query. It never renders a page, calls an upstream API or pays for a model call. My Markdown search uses plain text matching, because the site's normal search calls an embedding model.
+- Cache it. The twins send `Cache-Control: public, s-maxage=86400`.
+- Keep it out of the index. `X-Robots-Tag: noindex` leaves the HTML page as the one search engines list.
+- Answer `HEAD`. Some agents check the content type before they fetch. Mine got the HTML page's headers until I fixed it.
+
+This is what the twins gave me that an MCP server would not have: somewhere cheap to send crawlers. One search-index crawler sent about 920,000 requests in under a week, nearly all cold renders. My `robots.txt` now allows it on the twins and nothing else.
+
+## What broke
+
+One rule cost me three days of Google traffic. I answered 429 to any request whose `Accept` header contained `text/markdown`, on the theory that only scrapers send it. Desktop Googlebot sent this to my server:
+
+```http
+Accept: text/html,application/xhtml+xml,application/xml;q=0.9,text/markdown;q=0.9,image/avif,image/webp,*/*;q=0.8
+```
+
+Every Googlebot request that missed the cache got a 429, and daily clicks from Search fell from 620 to 262. The rule now fires only when a client asks for Markdown and does not accept HTML.
+
+The same header matters if you add negotiation. Googlebot ranks HTML first and Markdown at 0.9. A server that returns Markdown to every request that mentions it would hand Googlebot the twin. Parse the header and honour the weights. Do not search it for a word.
+
+Two smaller ones:
+
+- Crawler names in `robots.txt` are exact. I had blocked `ClaudeBot`, and `Claude-SearchBot` is a different crawler. Fetchers that act for a user, such as `ChatGPT-User`, may not follow the file at all.
+- A cheap endpoint is scraped too. Unnamed clients take thousands of distinct twins a day, so the cache rarely helps. Each is one database read, and I accept that.
+
+## When you still need MCP
+
+| | Files and HTTP | An MCP server |
+| --- | --- | --- |
+| Fits | Public pages that are read | Per-user data, writes, actions |
+| Who can use it | Anything that can fetch a URL | Clients where someone installed it |
+| In context before the first question | Nothing | Every tool definition[^anthropic] |
+| Sign-in | None | OAuth |
+| You maintain | One renderer per page type | A server, tool schemas and auth |
+
+Context cost is the usual complaint about MCP, and it is the weakest one. A small server is cheap, and some clients now load tools only when needed. My reason is simpler: reading needs no tools. MCP's own spec for server cards keeps tool lists out of the static file, because tools differ by user and session.[^sep] That is the dividing line.
+
+MovieBrowser has watchlists and personal ratings. An agent that adds a film to my watchlist needs my sign-in and a write. That is where MCP or an API earns its place. Reading the catalogue never needed it.
+
+[^tokens]: Bytes divided by four, a rough guide.
+
+[^savings]: Cloudflare measured 80% fewer tokens on [its own blog post](https://blog.cloudflare.com/markdown-for-agents/), Vercel [99.37% fewer bytes](https://vercel.com/blog/making-agent-friendly-pages-with-content-negotiation) and Checkly [99.7% fewer tokens](https://www.checklyhq.com/blog/state-of-ai-agent-content-negotation/). Each is one page.
+
+[^js]: Search Engine World, ["Do AI assistants actually render your JavaScript?"](https://www.searchengineworld.com/do-ai-assistants-actually-render-your-javascript-when-grounding-we-put-it-to-the-test), June 2026. One test of twelve assistants. Anthropic's [web fetch docs](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool) say the same of their tool.
+
+[^llms]: The proposal is at [llmstxt.org](https://llmstxt.org/). It also recommends a `.md` copy of each page, which is where the suffix comes from.
+
+[^ahrefs]: Ahrefs, ["We analyzed 137K sites"](https://ahrefs.com/blog/llmstxt-study/), June 2026. Google's [AI optimization guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) says the file neither helps nor harms a site in Search.
+
+[^checkly]: Checkly, ["The current state of content negotiation for AI agents"](https://www.checklyhq.com/blog/state-of-ai-agent-content-negotation/), February 2026. Cloudflare can [convert HTML at its edge](https://blog.cloudflare.com/markdown-for-agents/) for that header. Its converted responses say `ai-train=yes` by default, so set your own signal if you block training.
+
+[^anthropic]: Anthropic, ["Advanced tool use"](https://www.anthropic.com/engineering/advanced-tool-use): 58 tools from five servers took about 55,000 tokens. Its tool search cut that by 85%.
+
+[^sep]: Model Context Protocol, [SEP-2127, server cards](https://modelcontextprotocol.io/seps/2127-mcp-server-cards).
