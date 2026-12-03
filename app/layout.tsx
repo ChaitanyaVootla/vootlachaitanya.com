@@ -116,27 +116,47 @@ const jsonLd = [
   },
 ];
 
-// First-party page-view beacon, production builds only. A page view, or a click
-// on an element with data-event (its data-event-* attributes go along), fetches
-// site.analytics.path with the details in the query string. CloudFront logs the
-// request; there are no cookies and nothing else is stored. It runs only on the
-// real host, so local previews stay out of the numbers. Opening any page with
-// ?notrack=1 stops counting that browser, and ?notrack=0 starts again.
+// First-party page-view beacon, production builds only. It fetches
+// site.analytics.path with the details in the query string, and CloudFront logs
+// the request. There are no cookies and nothing is kept in the browser beyond
+// the opt-out flag. It sends:
+//   t=v  a page view: path, a random id for this view, window width, the
+//        browser's time zone and language, the referring page and utm tags
+//   t=l  when the page is hidden or left: seconds it was visible, and how far
+//        down it was scrolled (percent), for the same view id
+//   t=e  a click on an element with data-event (its data-event-* go along)
+// It runs only on the real host, so local previews stay out of the numbers.
+// Opening any page with ?notrack=1 stops counting that browser, ?notrack=0
+// starts again.
 const host = new URL(site.url).hostname;
 const beaconScript = `(function(){try{
 var H=${JSON.stringify(host)},P=${JSON.stringify(site.analytics.path)},K="vc-notrack",h=location.hostname;
 if(h!==H&&h!=="www."+H)return;
 var nt=new URLSearchParams(location.search).get("notrack");
 try{if(nt==="1")localStorage.setItem(K,"1");if(nt==="0")localStorage.removeItem(K);if(localStorage.getItem(K)==="1")return}catch(e){}
-function send(o){o.z=Math.random().toString(36).slice(2,8);var u=P+"?"+new URLSearchParams(o);
+function rnd(){return Math.random().toString(36).slice(2,10)}
+function send(o){o.z=rnd().slice(0,6);var u=P+"?"+new URLSearchParams(o);
 try{fetch(u,{keepalive:true,credentials:"omit",cache:"no-store"})}catch(e){new Image().src=u}}
-var last=null,ref=document.referrer;
-function view(){var p=location.pathname;if(p===last)return;last=p;
-var o={t:"v",p:p,w:String(innerWidth)};
+var tz="",lang="";
+try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||""}catch(e){}
+try{lang=navigator.language||""}catch(e){}
+var last=null,ref=document.referrer,vid="",vis=0,acc=0,deep=0;
+function depth(){var d=document.documentElement,b=document.body;
+var t=Math.max(d.scrollHeight,b?b.scrollHeight:0,1);return Math.min(100,Math.round((scrollY+innerHeight)/t*100))}
+function leave(){if(!vid)return;var now=Date.now();
+if(vis){acc+=now-vis;vis=document.visibilityState==="visible"?now:0}
+deep=Math.max(deep,depth());
+send({t:"l",p:last,i:vid,s:String(Math.round(acc/1000)),d:String(deep)})}
+function view(){var p=location.pathname;if(p===last)return;if(vid)leave();
+last=p;vid=rnd();acc=0;deep=0;vis=document.visibilityState==="visible"?Date.now():0;
+var o={t:"v",p:p,i:vid,w:String(innerWidth)};if(tz)o.tz=tz;if(lang)o.l=lang;
 if(ref){try{var r=new URL(ref);if(r.hostname!==h)o.r=r.hostname+r.pathname}catch(e){}ref=""}
 var s=new URLSearchParams(location.search);
 ["source","medium","campaign"].forEach(function(k){var v=s.get("utm_"+k);if(v)o[k]=v});
 send(o)}
+addEventListener("scroll",function(){var x=depth();if(x>deep)deep=x},{passive:true});
+document.addEventListener("visibilitychange",function(){
+if(document.visibilityState==="hidden")leave();else if(!vis)vis=Date.now()});
 function wrap(n){var f=history[n];history[n]=function(){var x=f.apply(this,arguments);setTimeout(view,0);return x}}
 wrap("pushState");wrap("replaceState");
 addEventListener("popstate",function(){setTimeout(view,0)});

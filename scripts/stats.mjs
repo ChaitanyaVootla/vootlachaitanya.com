@@ -10,14 +10,19 @@
 // The logs live in a private S3 bucket (kept 400 days). They are copied to
 // ./.stats/logs, which git ignores. Two kinds of record are counted:
 //
-//   - People: production pages fetch /n.txt once per page view and once per
-//     click on an element with data-event. Only a browser that runs the page's
-//     JavaScript sends it, and bots are removed by user agent.
+//   - People: production pages fetch /n.txt when a page is viewed (t=v), when
+//     it is hidden or left (t=l: seconds visible, how far it was scrolled) and
+//     when a tracked element is clicked (t=e). Only a browser that runs the
+//     page's JavaScript sends these, and bots are removed by user agent.
 //   - Everything else: every request the CDN served, so crawlers, AI agents,
-//     link previews, feed readers and Markdown-twin fetches show up too.
+//     link previews, feed readers, Markdown-twin fetches, cache hits, response
+//     times and errors show up too.
 //
-// Visitors are counted as distinct IP address and browser pairs per day.
-// Neither is written anywhere but in the logs themselves.
+// Countries come from the time zone the browser reports, mapped with the IANA
+// tables in scripts/data/tz-countries.json. The CDN edge that served a request
+// (a city near the visitor) is shown for all traffic. Visitors are counted as
+// distinct IP address and browser pairs per day; neither is written anywhere
+// but in the logs themselves.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,8 +32,10 @@ import { gunzipSync } from "node:zlib";
 const BUCKET = process.env.STATS_BUCKET ?? "vootlachaitanya-com-cf-logs-620733889764";
 const PREFIX = "cf/";
 const BEACON = "/n.txt";
+const MAX_READ_SECONDS = 1800; // a tab left open longer counts as 30 minutes
 const root = join(import.meta.dirname, "..");
 const cache = join(root, ".stats", "logs");
+const tzCountry = JSON.parse(readFileSync(join(import.meta.dirname, "data", "tz-countries.json"), "utf8")).zones;
 
 // ---------- arguments ----------
 const args = process.argv.slice(2);
@@ -80,6 +87,99 @@ const classify = (ua) => {
   for (const [family, re] of families) if (re.test(ua)) return family;
   return "Person";
 };
+const deviceOf = (ua) => (/iPad|Tablet|Android(?!.*Mobile)/i.test(ua) ? "Tablet" : /Mobi|iPhone|iPod|Android/i.test(ua) ? "Phone" : "Desktop");
+const browserOf = (ua) =>
+  /LinkedInApp/.test(ua) ? "LinkedIn app"
+  : /FBAN|FBAV|Instagram/.test(ua) ? "Facebook or Instagram app"
+  : /Edg\//.test(ua) ? "Edge"
+  : /OPR\/|Opera/.test(ua) ? "Opera"
+  : /SamsungBrowser/.test(ua) ? "Samsung Internet"
+  : /Firefox\/|FxiOS/.test(ua) ? "Firefox"
+  : /CriOS|Chrome\//.test(ua) ? "Chrome"
+  : /Safari\//.test(ua) ? "Safari"
+  : "Other";
+const systemOf = (ua) =>
+  /Windows/.test(ua) ? "Windows"
+  : /iPhone|iPod/.test(ua) ? "iOS"
+  : /iPad/.test(ua) ? "iPadOS"
+  : /Android/.test(ua) ? "Android"
+  : /CrOS/.test(ua) ? "ChromeOS"
+  : /Mac OS X|Macintosh/.test(ua) ? "macOS"
+  : /Linux/.test(ua) ? "Linux"
+  : "Other";
+
+// ---------- places ----------
+const regionName = new Intl.DisplayNames(["en"], { type: "region" });
+const languageName = new Intl.DisplayNames(["en"], { type: "language" });
+const countryName = (code) => {
+  try {
+    return regionName.of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+// CloudFront edge locations are named after the nearest airport (BOM78-P8 is
+// Mumbai). The edge is close to whoever made the request, so it is a rough
+// location for every request, bots included.
+const airports = Object.fromEntries(
+  `BOM Mumbai IN|DEL New Delhi IN|MAA Chennai IN|BLR Bengaluru IN|HYD Hyderabad IN|CCU Kolkata IN|PNQ Pune IN|AMD Ahmedabad IN|COK Kochi IN|
+IAD Ashburn US|JFK New York US|EWR Newark US|ATL Atlanta US|ORD Chicago US|DFW Dallas US|IAH Houston US|DEN Denver US|LAX Los Angeles US|SFO San Francisco US|SJC San Jose US|SEA Seattle US|PHX Phoenix US|MIA Miami US|BOS Boston US|MSP Minneapolis US|SLC Salt Lake City US|PHL Philadelphia US|CMH Columbus US|HIO Hillsboro US|BNA Nashville US|MCI Kansas City US|JAX Jacksonville US|DTW Detroit US|PIT Pittsburgh US|CLT Charlotte US|LAS Las Vegas US|SAN San Diego US|TPA Tampa US|IND Indianapolis US|OMA Omaha US|HNL Honolulu US|ANC Anchorage US|
+YUL Montreal CA|YTO Toronto CA|YYZ Toronto CA|YVR Vancouver CA|YYC Calgary CA|
+LHR London GB|MAN Manchester GB|EDI Edinburgh GB|DUB Dublin IE|AMS Amsterdam NL|FRA Frankfurt DE|MUC Munich DE|DUS Düsseldorf DE|HAM Hamburg DE|TXL Berlin DE|BER Berlin DE|CDG Paris FR|MRS Marseille FR|MAD Madrid ES|BCN Barcelona ES|MXP Milan IT|FCO Rome IT|PMO Palermo IT|ZRH Zurich CH|VIE Vienna AT|PRG Prague CZ|WAW Warsaw PL|ARN Stockholm SE|CPH Copenhagen DK|OSL Oslo NO|HEL Helsinki FI|BRU Brussels BE|LIS Lisbon PT|ATH Athens GR|BUD Budapest HU|OTP Bucharest RO|SOF Sofia BG|ZAG Zagreb HR|TLV Tel Aviv IL|IST Istanbul TR|
+SIN Singapore SG|HKG Hong Kong HK|NRT Tokyo JP|HND Tokyo JP|KIX Osaka JP|ICN Seoul KR|GMP Seoul KR|TPE Taipei TW|BKK Bangkok TH|KUL Kuala Lumpur MY|CGK Jakarta ID|MNL Manila PH|SGN Ho Chi Minh City VN|HAN Hanoi VN|DXB Dubai AE|FJR Fujairah AE|BAH Bahrain BH|DOH Doha QA|JED Jeddah SA|RUH Riyadh SA|DMM Dammam SA|KHI Karachi PK|LHE Lahore PK|CMB Colombo LK|DAC Dhaka BD|
+SYD Sydney AU|MEL Melbourne AU|BNE Brisbane AU|PER Perth AU|AKL Auckland NZ|
+GRU São Paulo BR|GIG Rio de Janeiro BR|FOR Fortaleza BR|EZE Buenos Aires AR|SCL Santiago CL|BOG Bogotá CO|LIM Lima PE|QRO Querétaro MX|MEX Mexico City MX|
+JNB Johannesburg ZA|CPT Cape Town ZA|NBO Nairobi KE|LOS Lagos NG|CAI Cairo EG`
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => {
+      const parts = s.split(" ");
+      const code = parts.shift();
+      const cc = parts.pop();
+      return [code, { city: parts.join(" "), cc }];
+    }),
+);
+const edgeOf = (loc) => {
+  const code = (loc || "").slice(0, 3).toUpperCase();
+  const a = airports[code];
+  return { code, edge: a ? `${a.city}, ${countryName(a.cc)}` : code || "Unknown" };
+};
+const localHour = (() => {
+  const fmts = new Map();
+  return (date, time, tz) => {
+    const when = new Date(`${date}T${time}Z`);
+    try {
+      if (!fmts.has(tz)) fmts.set(tz, new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz || "UTC" }));
+      return Number(fmts.get(tz).format(when)) % 24;
+    } catch {
+      return when.getUTCHours();
+    }
+  };
+})();
+const channelOf = (source, ref) => {
+  const pick = (x) => {
+    if (/linkedin|lnkd\.in/.test(x)) return "LinkedIn";
+    if (/chatgpt|openai/.test(x)) return "ChatGPT";
+    if (/perplexity/.test(x)) return "Perplexity";
+    if (/claude\.ai|anthropic/.test(x)) return "Claude";
+    if (/gemini\.google|bard\.google/.test(x)) return "Gemini";
+    if (/(^|\.)google\.|^google$/.test(x)) return "Google";
+    if (/bing\.com|^bing$/.test(x)) return "Bing";
+    if (/duckduckgo/.test(x)) return "DuckDuckGo";
+    if (/(^|\.)(t\.co|x\.com|twitter\.com)$|^(x|twitter)$/.test(x)) return "X";
+    if (/ycombinator|^hn$/.test(x)) return "Hacker News";
+    if (/reddit/.test(x)) return "Reddit";
+    if (/github/.test(x)) return "GitHub";
+    if (/vootlachaitanya\.com|themoviebrowser/.test(x)) return "Your other sites";
+    return null;
+  };
+  const s = (source || "").toLowerCase();
+  const host = (ref || "").split("/")[0].toLowerCase();
+  if (s) return pick(s) ?? source;
+  if (host) return pick(host) ?? host;
+  return "Direct or unknown";
+};
 
 // ---------- parsing ----------
 const dec = (s) => {
@@ -118,11 +218,16 @@ for (const name of readdirSync(cache)) {
     const ua = dec(r["cs(User-Agent)"]);
     rows.push({
       date: r.date,
+      time: r.time,
       ip: r["c-ip"],
       method: r["cs-method"],
       path: dec(r["cs-uri-stem"]),
       query: r["cs-uri-query"] === "-" ? "" : r["cs-uri-query"],
       status: Number(r["sc-status"]),
+      bytes: Number(r["sc-bytes"]) || 0,
+      result: r["x-edge-result-type"] ?? "",
+      seconds: Number(r["time-taken"]) || 0,
+      ...edgeOf(r["x-edge-location"]),
       ua,
       family: classify(ua),
     });
@@ -131,11 +236,31 @@ for (const name of readdirSync(cache)) {
 
 // ---------- helpers ----------
 const bump = (map, key, n = 1) => map.set(key, (map.get(key) ?? 0) + n);
-const desc = (key) => (a, b) => b[key] - a[key];
+const desc = (key) => (a, b) => b[key] - a[key] || String(Object.values(a)[0]).localeCompare(String(Object.values(b)[0]));
 const isPage = (r) => r.method === "GET" && (r.status === 200 || r.status === 304) && /\/$|\.html$/.test(r.path);
 const visitorKey = (r) => `${r.date}|${r.ip}|${r.ua}`;
 const visitor = (r) => hash(visitorKey(r));
 const postOf = (path) => path.match(/^\/blog\/([a-z0-9-]+)\//)?.[1];
+const quantile = (values, q) => {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const i = (s.length - 1) * q;
+  const lo = Math.floor(i);
+  return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo);
+};
+const round = (x, places = 0) => (x === null ? null : Math.round(x * 10 ** places) / 10 ** places);
+// Groups views by a key and counts views and distinct visitors.
+const tally = (views, keyOf, label) => {
+  const m = new Map();
+  for (const p of views) {
+    const k = keyOf(p);
+    if (!m.has(k)) m.set(k, { [label]: k, views: 0, v: new Set() });
+    const e = m.get(k);
+    e.views++;
+    e.v.add(p.v);
+  }
+  return [...m.values()].map(({ v, ...e }) => ({ ...e, visitors: v.size })).sort(desc("views"));
+};
 
 // Published posts and their titles, so posts with no traffic still show.
 const postTitles = new Map();
@@ -150,6 +275,7 @@ for (const file of readdirSync(join(root, "content", "blog"))) {
 
 // ---------- people (beacon) ----------
 const pageViews = [];
+const leaves = new Map(); // view id -> { s, d }
 const clickCounts = new Map();
 const beaconVisitors = new Set();
 for (const r of rows) {
@@ -157,8 +283,28 @@ for (const r of rows) {
   const q = Object.fromEntries(new URLSearchParams(r.query));
   for (const k of Object.keys(q)) q[k] = dec(q[k]);
   if (q.t === "v") {
-    pageViews.push({ date: r.date, page: q.p || "?", ref: (q.r || "").replace(/\/$/, ""), campaign: [q.source, q.medium, q.campaign].filter(Boolean).join(" / "), v: visitor(r) });
+    const cc = tzCountry[q.tz] ?? "";
+    pageViews.push({
+      date: r.date,
+      time: r.time,
+      page: q.p || "?",
+      id: q.i || "",
+      ref: (q.r || "").replace(/\/$/, ""),
+      source: q.source || "",
+      campaign: [q.source, q.medium, q.campaign].filter(Boolean).join(" / "),
+      tz: q.tz || "",
+      cc,
+      lang: q.l || "",
+      device: deviceOf(r.ua),
+      browser: browserOf(r.ua),
+      system: systemOf(r.ua),
+      edge: r.edge,
+      v: visitor(r),
+    });
     beaconVisitors.add(visitorKey(r));
+  } else if (q.t === "l" && q.i) {
+    const prev = leaves.get(q.i) ?? { s: 0, d: 0 };
+    leaves.set(q.i, { s: Math.max(prev.s, Math.min(MAX_READ_SECONDS, Number(q.s) || 0)), d: Math.max(prev.d, Math.min(100, Number(q.d) || 0)) });
   } else if (q.t === "e") {
     const detail = Object.entries(q)
       .filter(([k]) => k.startsWith("x_"))
@@ -167,6 +313,15 @@ for (const r of rows) {
     bump(clickCounts, `${q.e}\u0000${detail}`);
   }
 }
+const engagementOf = (views) => {
+  const e = views.map((p) => leaves.get(p.id)).filter(Boolean);
+  return {
+    engagedViews: e.length,
+    medianReadSeconds: round(quantile(e.map((x) => x.s), 0.5)),
+    medianScrollPct: round(quantile(e.map((x) => x.d), 0.5)),
+    readToEndPct: e.length ? round((100 * e.filter((x) => x.d >= 90).length) / e.length) : null,
+  };
+};
 
 const firstLogDate = rows.reduce((min, r) => (r.date < min ? r.date : min), today);
 const shownDates = dates.filter((d) => d >= firstLogDate);
@@ -183,27 +338,41 @@ const daily = shownDates.map((date) => {
   };
 });
 
-const pageMap = new Map();
-for (const p of pageViews) {
-  if (!pageMap.has(p.page)) pageMap.set(p.page, { page: p.page, views: 0, v: new Set() });
-  const e = pageMap.get(p.page);
-  e.views++;
-  e.v.add(p.v);
-}
-const pages = [...pageMap.values()].map(({ page, views, v }) => ({ page, views, visitors: v.size })).sort(desc("views")).slice(0, 25);
+const pages = tally(pageViews, (p) => p.page, "page").slice(0, 25);
+const referrers = tally(pageViews.filter((p) => p.ref), (p) => p.ref, "referrer").slice(0, 25);
+const campaigns = tally(pageViews.filter((p) => p.campaign), (p) => p.campaign, "campaign").slice(0, 25);
+const channels = tally(pageViews, (p) => channelOf(p.source, p.ref), "channel");
+const countries = tally(pageViews, (p) => p.cc || "?", "code").map((c) => ({
+  country: c.code === "?" ? "Unknown (no time zone sent)" : countryName(c.code),
+  code: c.code === "?" ? "" : c.code,
+  views: c.views,
+  visitors: c.visitors,
+}));
+const languages = tally(pageViews, (p) => p.lang || "?", "code").map((l) => {
+  let name = "Not sent";
+  if (l.code !== "?") {
+    try {
+      name = languageName.of(l.code) ?? l.code;
+    } catch {
+      name = l.code;
+    }
+  }
+  return { language: name, code: l.code === "?" ? "" : l.code, views: l.views, visitors: l.visitors };
+});
+const devices = tally(pageViews, (p) => p.device, "device");
+const browsers = tally(pageViews, (p) => p.browser, "browser");
+const systems = tally(pageViews, (p) => p.system, "system");
+const hourCounts = Array.from({ length: 24 }, (_, hour) => ({ hour, views: 0 }));
+for (const p of pageViews) hourCounts[localHour(p.date, p.time, p.tz)].views++;
+const hours = hourCounts;
 
-const refMap = new Map();
-for (const p of pageViews) if (p.ref) bump(refMap, p.ref);
-const referrers = [...refMap].map(([referrer, views]) => ({ referrer, views })).sort(desc("views")).slice(0, 25);
-
-const campMap = new Map();
-for (const p of pageViews) if (p.campaign) bump(campMap, p.campaign);
-const campaigns = [...campMap].map(([campaign, views]) => ({ campaign, views })).sort(desc("views")).slice(0, 25);
-
-const clicks = [...clickCounts].map(([k, n]) => {
-  const [event, detail] = k.split("\u0000");
-  return { event, detail: detail || "-", clicks: n };
-}).sort(desc("clicks")).slice(0, 30);
+const clicks = [...clickCounts]
+  .map(([k, n]) => {
+    const [event, detail] = k.split("\u0000");
+    return { event, detail: detail || "-", clicks: n };
+  })
+  .sort(desc("clicks"))
+  .slice(0, 30);
 
 // ---------- crawlers, agents and tools ----------
 const kinds = {
@@ -225,41 +394,56 @@ for (const r of rows) {
 const crawlers = [...botMap.values()].sort(desc("requests")).slice(0, 40);
 
 // ---------- posts ----------
-const postMap = new Map();
-const post = (slug) => {
-  if (!postMap.has(slug)) postMap.set(slug, { post: slug, title: postTitles.get(slug) ?? slug, views: 0, v: new Set(), botPageFetches: 0, mdFetches: 0, mdByAgents: 0 });
-  return postMap.get(slug);
-};
-for (const slug of postTitles.keys()) post(slug);
-for (const p of pageViews) {
-  const slug = postOf(p.page);
-  if (slug && postTitles.has(slug)) {
-    post(slug).views++;
-    post(slug).v.add(p.v);
-  }
-}
+const posts = [...postTitles]
+  .map(([slug, title]) => {
+    const pv = pageViews.filter((p) => postOf(p.page) === slug);
+    const served = rows.filter((r) => postOf(r.path) === slug && r.status < 400);
+    const md = served.filter((r) => r.path.endsWith("/index.md"));
+    return {
+      post: slug,
+      title,
+      views: pv.length,
+      visitors: new Set(pv.map((p) => p.v)).size,
+      ...engagementOf(pv),
+      botPageFetches: served.filter((r) => r.family !== "Person" && isPage(r)).length,
+      linkPreviews: served.filter((r) => r.family === "Link preview").length,
+      mdFetches: md.length,
+      mdByAgents: md.filter((r) => r.family === "AI agent").length,
+    };
+  })
+  .sort((a, b) => b.views - a.views || b.botPageFetches - a.botPageFetches || a.post.localeCompare(b.post));
+
+// ---------- CDN health ----------
+const served = rows.filter((r) => r.method === "GET" && r.status < 400 && r.path !== BEACON);
+const hits = served.filter((r) => /Hit$/.test(r.result)).length;
+const pageTimes = rows.filter(isPage).map((r) => r.seconds * 1000);
+const statusMap = new Map();
+for (const r of rows) if (r.path !== BEACON) bump(statusMap, r.status);
+const statuses = [...statusMap].map(([status, requests]) => ({ status: String(status), requests })).sort((a, b) => Number(a.status) - Number(b.status));
+const missMap = new Map();
+for (const r of rows) if (r.status >= 400 && r.path !== BEACON) bump(missMap, r.path);
+const notFound = [...missMap].map(([path, requests]) => ({ path, requests })).sort(desc("requests")).slice(0, 15);
+const edgeMap = new Map();
 for (const r of rows) {
-  const slug = postOf(r.path);
-  if (!slug || !postTitles.has(slug) || r.status >= 400) continue;
-  if (r.family !== "Person" && isPage(r)) post(slug).botPageFetches++;
-  if (r.path.endsWith("/index.md")) {
-    post(slug).mdFetches++;
-    if (r.family === "AI agent") post(slug).mdByAgents++;
-  }
+  if (!edgeMap.has(r.edge)) edgeMap.set(r.edge, { edge: r.edge, code: r.code, requests: 0, views: 0 });
+  edgeMap.get(r.edge).requests++;
 }
-const posts = [...postMap.values()]
-  .map(({ v, ...p }) => ({ ...p, visitors: v.size }))
-  .sort((a, b) => b.views - a.views || b.botPageFetches - a.botPageFetches || a.post.localeCompare(b.post))
-  .map(({ post: slug, title, views, visitors, botPageFetches, mdFetches, mdByAgents }) => ({ post: slug, title, views, visitors, botPageFetches, mdFetches, mdByAgents }));
+for (const p of pageViews) if (edgeMap.has(p.edge)) edgeMap.get(p.edge).views++;
+const edges = [...edgeMap.values()].sort(desc("requests")).slice(0, 25);
 
 // ---------- summary ----------
 const humanPages = rows.filter((r) => r.family === "Person" && isPage(r));
 const silent = humanPages.filter((r) => !beaconVisitors.has(visitorKey(r)));
+const allEngagement = engagementOf(pageViews);
 const summary = {
   from: shownDates[0] ?? today,
   to: today,
   views: pageViews.length,
   visitors: new Set(pageViews.map((p) => p.v)).size,
+  countries: new Set(pageViews.map((p) => p.cc).filter(Boolean)).size,
+  engagedViews: allEngagement.engagedViews,
+  medianReadSeconds: allEngagement.medianReadSeconds,
+  readToEndPct: allEngagement.readToEndPct,
   browserPageFetches: humanPages.length,
   pageFetchesWithoutView: silent.length,
   requests: rows.length,
@@ -267,6 +451,12 @@ const summary = {
   agentRequests: rows.filter((r) => r.family === "AI agent").length,
   mdFetches: rows.filter((r) => kinds.md(r)).length,
   mdByAgents: rows.filter((r) => kinds.md(r) && r.family === "AI agent").length,
+  cacheHitPct: served.length ? round((100 * hits) / served.length) : null,
+  pageMsMedian: round(quantile(pageTimes, 0.5)),
+  pageMsP95: round(quantile(pageTimes, 0.95)),
+  mbServed: round(rows.reduce((s, r) => s + r.bytes, 0) / 1e6, 1),
+  errors4xx: rows.filter((r) => r.status >= 400 && r.status < 500 && r.path !== BEACON).length,
+  errors5xx: rows.filter((r) => r.status >= 500).length,
   generatedAt: new Date().toISOString(),
 };
 
@@ -275,10 +465,31 @@ if (jsonOut) {
   const meta = [
     { label: "stats.mjs", value: readFileSync(new URL(import.meta.url), "utf8"), type: "code", lang: "javascript" },
     { label: "Input", value: `CloudFront access logs for vootlachaitanya.com, ${shownDates[0] ?? today} to ${today} (UTC), ${fileCount} log files, ${rows.length} requests` },
+    { label: "Countries", value: "From the time zone each browser reports, mapped to a country with the IANA tz tables (zone.tab)" },
     { label: "Command", value: `npm run stats -- --days ${days} --json <file>` },
     { label: "Made at", value: summary.generatedAt },
   ];
-  const out = { meta, summary: [summary], daily, posts, pages, referrers, campaigns, clicks, crawlers };
+  const out = {
+    meta,
+    summary: [summary],
+    daily,
+    posts,
+    pages,
+    channels,
+    referrers,
+    campaigns,
+    countries,
+    languages,
+    devices,
+    browsers,
+    systems,
+    hours,
+    clicks,
+    crawlers,
+    edges,
+    statuses,
+    notFound,
+  };
   writeFileSync(jsonOut, JSON.stringify(out));
   console.log(`Wrote ${jsonOut}`);
 }
@@ -287,11 +498,11 @@ if (jsonOut) {
 const pad = (s, n) => String(s).padEnd(n);
 const lpad = (s, n) => String(s).padStart(n);
 const table = (head, body) => {
-  const all = [head, ...body].map((r) => r.map(String));
+  const all = [head, ...body].map((r) => r.map((c) => String(c ?? "-")));
   const widths = head.map((_, i) => Math.max(...all.map((r) => r[i].length)));
   const fmt = (r) => "  " + r.map((c, i) => (i === 0 ? pad(c, widths[i]) : lpad(c, widths[i]))).join("   ");
-  console.log(fmt(head));
-  for (const r of body) console.log(fmt(r));
+  console.log(fmt(all[0]));
+  for (const r of all.slice(1)) console.log(fmt(r));
   if (!body.length) console.log("  (none)");
 };
 
@@ -303,20 +514,30 @@ if (!rows.length) {
 }
 
 console.log("\nPEOPLE  (page views sent by the page itself, bots removed)");
-console.log(`  ${summary.views} page views from ${summary.visitors} visitors (an IP and browser pair, per day)\n`);
+console.log(`  ${summary.views} page views from ${summary.visitors} visitors in ${summary.countries} countries`);
+console.log(`  Median time on page ${summary.medianReadSeconds ?? "-"} s, read to the end ${summary.readToEndPct ?? "-"}% (of ${summary.engagedViews} views that reported back)\n`);
 table(["Day", "Views", "Visitors"], daily.map((d) => [d.date, d.views, d.visitors]));
+console.log("\n  Channels");
+table(["Channel", "Views", "Visitors"], channels.map((c) => [c.channel, c.views, c.visitors]));
+console.log("\n  Countries (from time zone)");
+table(["Country", "Views", "Visitors"], countries.slice(0, 15).map((c) => [c.country, c.views, c.visitors]));
+console.log("\n  Devices, browsers, systems");
+table(["Device", "Views"], devices.map((d) => [d.device, d.views]));
+table(["Browser", "Views"], browsers.map((d) => [d.browser, d.views]));
+table(["System", "Views"], systems.map((d) => [d.system, d.views]));
 console.log("\n  Pages");
 table(["Page", "Views", "Visitors"], pages.slice(0, 20).map((p) => [p.page, p.views, p.visitors]));
-console.log("\n  Came from");
-table(["Referrer", "Views"], referrers.slice(0, 15).map((r) => [r.referrer, r.views]));
-console.log("\n  Tagged links (utm)");
-table(["Source / medium / campaign", "Views"], campaigns.slice(0, 15).map((c) => [c.campaign, c.views]));
 console.log("\n  Clicks");
 table(["Event", "Detail", "Clicks"], clicks.slice(0, 25).map((c) => [c.event, c.detail, c.clicks]));
 
 console.log("\nPAGES FETCHED BY BROWSERS THAT SENT NO PAGE VIEW");
 console.log(`  ${silent.length} of ${humanPages.length} page fetches, from ${new Set(silent.map(visitor)).size} browsers.`);
-console.log("  Blocked scripts, JavaScript turned off, an unlisted bot, or a visitor who left before the page ran.");
+
+console.log("\nPOSTS");
+table(
+  ["Post", "Views", "Visitors", "Median s", "Read to end %", "Bot pages", "Link previews", ".md", ".md by agents"],
+  posts.map((p) => [p.post, p.views, p.visitors, p.medianReadSeconds, p.readToEndPct, p.botPageFetches, p.linkPreviews, p.mdFetches, p.mdByAgents]),
+);
 
 console.log("\nCRAWLERS, AGENTS AND TOOLS  (every request they made to the CDN)");
 table(
@@ -324,14 +545,9 @@ table(
   crawlers.slice(0, 30).map((b) => [b.type, b.name, b.requests, b.pages, b.md, b.llms, b.rss, b.sitemap]),
 );
 
-console.log("\nPOSTS");
-table(
-  ["Post", "Views", "Visitors", "Bot page fetches", ".md fetches", ".md by AI agents"],
-  posts.map((p) => [p.post, p.views, p.visitors, p.botPageFetches, p.mdFetches, p.mdByAgents]),
-);
-
-const errors = new Map();
-for (const r of rows) if (r.status >= 400 && r.path !== BEACON) bump(errors, `${r.status} ${r.path}`);
-console.log("\nERRORS  (mostly scanners probing for files that do not exist)");
-table(["Status and path", "Requests"], [...errors].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => [k, n]));
+console.log("\nCDN");
+console.log(`  ${summary.mbServed} MB served, cache hits ${summary.cacheHitPct ?? "-"}%, page response median ${summary.pageMsMedian ?? "-"} ms, p95 ${summary.pageMsP95 ?? "-"} ms`);
+table(["Edge", "Requests", "Page views"], edges.slice(0, 10).map((e) => [e.edge, e.requests, e.views]));
+console.log("\n  Errors (mostly scanners probing for files that do not exist)");
+table(["Path", "Requests"], notFound.slice(0, 10).map((n) => [n.path, n.requests]));
 console.log("");
