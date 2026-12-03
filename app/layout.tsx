@@ -116,14 +116,37 @@ const jsonLd = [
   },
 ];
 
-// Umami, only in production builds and only once a website ID is configured.
-// data-domains keeps local previews of the build out of the numbers.
-const { analytics } = site;
+// First-party page-view beacon, production builds only. A page view, or a click
+// on an element with data-event (its data-event-* attributes go along), fetches
+// site.analytics.path with the details in the query string. CloudFront logs the
+// request; there are no cookies and nothing else is stored. It runs only on the
+// real host, so local previews stay out of the numbers. Opening any page with
+// ?notrack=1 stops counting that browser, and ?notrack=0 starts again.
 const host = new URL(site.url).hostname;
-const umami =
-  process.env.NODE_ENV === "production" && analytics.provider === "umami" && analytics.websiteId
-    ? { src: analytics.src, websiteId: analytics.websiteId, domains: `${host},www.${host}` }
-    : null;
+const beaconScript = `(function(){try{
+var H=${JSON.stringify(host)},P=${JSON.stringify(site.analytics.path)},K="vc-notrack",h=location.hostname;
+if(h!==H&&h!=="www."+H)return;
+var nt=new URLSearchParams(location.search).get("notrack");
+try{if(nt==="1")localStorage.setItem(K,"1");if(nt==="0")localStorage.removeItem(K);if(localStorage.getItem(K)==="1")return}catch(e){}
+function send(o){o.z=Math.random().toString(36).slice(2,8);var u=P+"?"+new URLSearchParams(o);
+try{fetch(u,{keepalive:true,credentials:"omit",cache:"no-store"})}catch(e){new Image().src=u}}
+var last=null,ref=document.referrer;
+function view(){var p=location.pathname;if(p===last)return;last=p;
+var o={t:"v",p:p,w:String(innerWidth)};
+if(ref){try{var r=new URL(ref);if(r.hostname!==h)o.r=r.hostname+r.pathname}catch(e){}ref=""}
+var s=new URLSearchParams(location.search);
+["source","medium","campaign"].forEach(function(k){var v=s.get("utm_"+k);if(v)o[k]=v});
+send(o)}
+function wrap(n){var f=history[n];history[n]=function(){var x=f.apply(this,arguments);setTimeout(view,0);return x}}
+wrap("pushState");wrap("replaceState");
+addEventListener("popstate",function(){setTimeout(view,0)});
+document.addEventListener("click",function(ev){
+var el=ev.target&&ev.target.closest&&ev.target.closest("[data-event]");if(!el)return;
+var o={t:"e",p:location.pathname,e:el.getAttribute("data-event")};
+for(var i=0;i<el.attributes.length;i++){var a=el.attributes[i];if(a.name.indexOf("data-event-")===0)o["x_"+a.name.slice(11)]=a.value}
+send(o)},true);
+view()}catch(e){}})();`;
+const beacon = process.env.NODE_ENV === "production" ? beaconScript : null;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -139,7 +162,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
         <link rel="alternate" type="application/rss+xml" title={`${site.name} — Blog`} href="/blog/rss.xml" />
-        {umami && <script defer src={umami.src} data-website-id={umami.websiteId} data-domains={umami.domains} />}
+        {beacon && <script dangerouslySetInnerHTML={{ __html: beacon }} />}
       </head>
       <body>{children}</body>
     </html>

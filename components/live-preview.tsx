@@ -46,9 +46,9 @@ export function LivePreview({ url, host, title }: { url: string; host: string; t
           href={url}
           target="_blank"
           rel="noopener"
-          data-umami-event="outbound-project"
-          data-umami-event-project={host}
-          data-umami-event-target="preview"
+          data-event="outbound-project"
+          data-event-project={host}
+          data-event-target="preview"
         >
           Open site
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">

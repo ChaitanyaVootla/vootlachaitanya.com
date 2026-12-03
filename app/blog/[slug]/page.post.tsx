@@ -209,10 +209,10 @@ export default async function PostPage({ params }: Props) {
                     <p className="author__links">
                       <a href="/">About me</a>
                       <a href="/#projects">Projects</a>
-                      <a href={site.github} target="_blank" rel="noopener" data-umami-event="profile-click" data-umami-event-profile="github">
+                      <a href={site.github} target="_blank" rel="noopener" data-event="profile-click" data-event-profile="github">
                         GitHub
                       </a>
-                      <a href={site.linkedin} target="_blank" rel="noopener" data-umami-event="profile-click" data-umami-event-profile="linkedin">
+                      <a href={site.linkedin} target="_blank" rel="noopener" data-event="profile-click" data-event-profile="linkedin">
                         LinkedIn
                       </a>
                     </p>
@@ -227,8 +227,8 @@ export default async function PostPage({ params }: Props) {
                       href={post.linkedin}
                       target="_blank"
                       rel="noopener"
-                      data-umami-event="discuss-linkedin"
-                      data-umami-event-post={post.slug}
+                      data-event="discuss-linkedin"
+                      data-event-post={post.slug}
                     >
                       Discuss on LinkedIn
                       <Arrow dir="up-right" />

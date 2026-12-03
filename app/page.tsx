@@ -68,13 +68,13 @@ function ProjectEntry({ other, first = false, posts = [] }: { other: Entry; firs
               {(other.link || other.source) && (
                 <div className="actions">
                   {other.link && (
-                    <a className="btn" href={other.link.href} target="_blank" rel="noopener" data-umami-event="outbound-project" data-umami-event-project={other.name} data-umami-event-target="site">
+                    <a className="btn" href={other.link.href} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={other.name} data-event-target="site">
                       Visit site
                       <Arrow dir="up-right" />
                     </a>
                   )}
                   {other.source && (
-                    <a className="btn btn--ghost" href={other.source} target="_blank" rel="noopener" data-umami-event="outbound-project" data-umami-event-project={other.name} data-umami-event-target="github">
+                    <a className="btn btn--ghost" href={other.source} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={other.name} data-event-target="github">
                       GitHub
                       <Arrow dir="up-right" />
                     </a>
@@ -184,8 +184,8 @@ export default function Home() {
             <a
               className="btn btn--ghost top__resume"
               href={site.resume}
-              data-umami-event="resume-download"
-              data-umami-event-location="header"
+              data-event="resume-download"
+              data-event-location="header"
             >
               Résumé
               <Arrow dir="down" />
@@ -201,7 +201,7 @@ export default function Home() {
         <section className="hero" id="top">
           <div className="wrap">
             {newest && (
-              <a className="latest" href={postPath(newest.slug)} data-umami-event="latest-post" data-umami-event-post={newest.slug}>
+              <a className="latest" href={postPath(newest.slug)} data-event="latest-post" data-event-post={newest.slug}>
                 <span className="latest__tag">New on the blog</span>
                 <span className="latest__title">{newest.title}</span>
                 <Arrow dir="right" />
@@ -251,8 +251,8 @@ export default function Home() {
                   <a
                     className="btn btn--lg"
                     href={`mailto:${site.email}`}
-                    data-umami-event="email-click"
-                    data-umami-event-location="hero"
+                    data-event="email-click"
+                    data-event-location="hero"
                   >
                     Start a conversation
                     <Arrow dir="up-right" />
@@ -416,11 +416,11 @@ export default function Home() {
                     <h3 className="project__name">{tmb.name}</h3>
                     <p className="project__body">{tmb.body}</p>
                     <div className="actions">
-                      <a className="btn" href={tmb.url} target="_blank" rel="noopener" data-umami-event="outbound-project" data-umami-event-project={tmb.name} data-umami-event-target="site">
+                      <a className="btn" href={tmb.url} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={tmb.name} data-event-target="site">
                         Visit site
                         <Arrow dir="up-right" />
                       </a>
-                      <a className="btn btn--ghost" href={tmb.source} target="_blank" rel="noopener" data-umami-event="outbound-project" data-umami-event-project={tmb.name} data-umami-event-target="github">
+                      <a className="btn btn--ghost" href={tmb.source} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={tmb.name} data-event-target="github">
                         GitHub
                         <Arrow dir="up-right" />
                       </a>
@@ -479,7 +479,7 @@ export default function Home() {
             <SectionHead index={nextSection()} label={contact.eyebrow} />
             <div className="section__body">
               <h2 className="contact__heading reveal">{contact.heading}</h2>
-              <a className="contact__email reveal" href={`mailto:${site.email}`} data-umami-event="email-click" data-umami-event-location="contact">
+              <a className="contact__email reveal" href={`mailto:${site.email}`} data-event="email-click" data-event-location="contact">
                 <span>{site.email}</span>
                 <Arrow dir="up-right" />
               </a>
@@ -487,20 +487,20 @@ export default function Home() {
                 <CopyEmail email={site.email} />
                 <ul className="contact__links">
                   <li>
-                    <a href={site.phone.href} data-umami-event="phone-click">{site.phone.display}</a>
+                    <a href={site.phone.href} data-event="phone-click">{site.phone.display}</a>
                   </li>
                   <li>
-                    <a href={site.github} target="_blank" rel="noopener me" data-umami-event="profile-click" data-umami-event-profile="github">
+                    <a href={site.github} target="_blank" rel="noopener me" data-event="profile-click" data-event-profile="github">
                       GitHub
                     </a>
                   </li>
                   <li>
-                    <a href={site.linkedin} target="_blank" rel="noopener me" data-umami-event="profile-click" data-umami-event-profile="linkedin">
+                    <a href={site.linkedin} target="_blank" rel="noopener me" data-event="profile-click" data-event-profile="linkedin">
                       LinkedIn
                     </a>
                   </li>
                   <li>
-                    <a href={site.resume} data-umami-event="resume-download" data-umami-event-location="contact">Résumé (PDF)</a>
+                    <a href={site.resume} data-event="resume-download" data-event-location="contact">Résumé (PDF)</a>
                   </li>
                 </ul>
               </div>

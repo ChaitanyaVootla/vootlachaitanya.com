@@ -135,7 +135,7 @@ export function Subscribe({ source }: { source: string }) {
               autoComplete="email"
               placeholder="you@example.com"
             />
-            <button className="btn btn--lg" type="submit" data-umami-event="subscribe" data-umami-event-source={source}>
+            <button className="btn btn--lg" type="submit" data-event="subscribe" data-event-source={source}>
               Subscribe
               <Arrow dir="right" />
             </button>
@@ -148,7 +148,7 @@ export function Subscribe({ source }: { source: string }) {
         <>
           <p className="subscribe__note">{copy.withoutForm}</p>
           <div className="actions">
-            <a className="btn btn--lg" href={feedPath} data-umami-event="rss-click" data-umami-event-source={source}>
+            <a className="btn btn--lg" href={feedPath} data-event="rss-click" data-event-source={source}>
               Follow by RSS
               <Arrow dir="right" />
             </a>

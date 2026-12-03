@@ -32,7 +32,7 @@ npm run dev        # http://localhost:3000
 | `app/page.tsx`             | The home page                                                                          |
 | `app/blog/`                | `/blog/` index, post pages, per-post share image and markdown twin, `rss.xml`           |
 | `app/globals.css`          | All styling. Colours for light and dark (code colours included) are the tokens at the top. |
-| `app/layout.tsx`           | Fonts, metadata, structured data, theme bootstrapping, RSS link, Umami script          |
+| `app/layout.tsx`           | Fonts, metadata, structured data, theme bootstrapping, RSS link, page-view beacon      |
 | `app/opengraph-image.tsx`  | The share image, drawn at build time                                                   |
 | `app/llms*.txt/route.ts`   | `llms.txt` and `llms-full.txt`, generated from `lib/site.ts` and the posts             |
 | `lib/blog.ts`              | Reads posts and frontmatter, drafts, reading time, sorting                             |
@@ -82,9 +82,15 @@ Start with a paragraph. The title is the page's only h1, so headings in the post
 - **Every post gets**: `/blog/<slug>/` with article metadata and `BlogPosting` JSON-LD, a share image at
   `/blog/<slug>/og.png`, a markdown twin at `/blog/<slug>/index.md`, an entry in `/blog/rss.xml` (in
   full), `sitemap.xml`, `llms.txt` and `llms-full.txt`, and a spot in "Latest writing" on the home page.
-- **Subscribe and analytics** are switched on in `lib/site.ts`: set `newsletter.username` (Buttondown)
-  to show the email form instead of the RSS link, and `analytics.websiteId` (Umami) to add the script
-  to production builds.
+- **Subscribe** is switched on in `lib/site.ts`: set `newsletter.username` (Buttondown) to show the
+  email form instead of the RSS link.
+- **Analytics** are first-party and need no account. CloudFront writes access logs to the private bucket
+  `vootlachaitanya-com-cf-logs-620733889764` (kept 400 days). Production pages also fetch `/n.txt` once
+  per page view and once per click on an element with `data-event` (its `data-event-*` attributes go
+  along), so the logs separate people running the page from bots. `npm run stats` (or
+  `npm run stats -- --days 30`) downloads the logs and prints visitors, pages, referrers, clicks, bots,
+  AI agents and Markdown-twin fetches. Open any page with `?notrack=1` to stop counting your own
+  browser, and `?notrack=0` to start again.
 - **Sharing**: tag links you post so visits can be told apart, e.g. for LinkedIn
   `https://vootlachaitanya.com/blog/<slug>/?utm_source=linkedin&utm_medium=social&utm_campaign=<slug>`.
   The canonical URL on the page stays untagged.

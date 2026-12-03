@@ -41,9 +41,11 @@ export const site = {
   // Subscribe block under every post. With an empty username only the RSS
   // link is shown, so there is never a form that posts nowhere.
   newsletter: { provider: "buttondown", username: "" as string },
-  // Umami. The script is added to production builds only, and only once a
-  // website ID is set. Clicks are counted through data-umami-event attributes.
-  analytics: { provider: "umami", websiteId: "93d75ef4-5c37-4ea6-b007-af87080063e0" as string, src: "https://cloud.umami.is/script.js" },
+  // First-party analytics, no third party and no cookies. In production builds
+  // every page view, and every click on an element with a data-event attribute,
+  // fetches this file with the details in the query string. CloudFront's access
+  // logs record the fetch, and `npm run stats` reads the logs.
+  analytics: { path: "/n.txt" },
 } as const;
 
 export const facts = [
