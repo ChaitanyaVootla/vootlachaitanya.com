@@ -89,8 +89,9 @@ Start with a paragraph. The title is the page's only h1, so headings in the post
   per page view and once per click on an element with `data-event` (its `data-event-*` attributes go
   along), so the logs separate people running the page from bots. `npm run stats` (or
   `npm run stats -- --days 30`) downloads the logs and prints visitors, pages, referrers, clicks, bots,
-  AI agents and Markdown-twin fetches. Open any page with `?notrack=1` to stop counting your own
-  browser, and `?notrack=0` to start again.
+  AI agents and Markdown-twin fetches. Add `--json <file>` to also write the numbers as JSON; that file
+  feeds the private traffic dashboard on claude.ai. Open any page with `?notrack=1` to stop counting
+  your own browser, and `?notrack=0` to start again.
 - **Sharing**: tag links you post so visits can be told apart, e.g. for LinkedIn
   `https://vootlachaitanya.com/blog/<slug>/?utm_source=linkedin&utm_medium=social&utm_campaign=<slug>`.
   The canonical URL on the page stays untagged.
