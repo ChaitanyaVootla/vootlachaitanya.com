@@ -1,0 +1,209 @@
+---
+title: "How to build an org-level agent, part 4: apps on top of the base"
+description: A directory, permissions and an event stream are the base of an org-level agent. Apps are what that base makes cheap. How Cue gives an app its own identity and a grant, so a team builds only its page and its data, and what you give up. Part 4 of a series.
+date: 2026-12-03
+tags: [agents, platform, sdk]
+projects: [Cue]
+---
+
+The first three parts built the base of an org-level agent: a [directory](/blog/org-level-agent-people-directory/) of people, [permissions](/blog/org-level-agent-permissions/) on everything, and [watches](/blog/org-level-agent-watches/) on one event stream. You can stop there and have an agent that serves a company.
+
+Apps are optional. They are what the base makes cheap. Once the agent can reach the company's tools, teams want to build on it. One wants a page for its team, another a bot for one channel, a third a job that runs overnight. Each of those needs the same five things: sign-in, a list of people, permissions, an audit log, and a model key with a budget.
+
+The base already has all five, and it adds sharing and events. So an app rebuilds none of them. It gets a seat in the directory and a grant.
+
+| An app needs | The base already has it |
+| --- | --- |
+| Sign-in | The person record from Part 1. One helper says who is viewing. |
+| A list of people and teams | The directory, read-only |
+| Permissions | A grant in the permission system from Part 2 |
+| Sharing | The same share panel |
+| Events | The stream that fires watches in Part 3 |
+| An audit log | The same log, with the app's name in it |
+| A model and a budget | The agent's own runs, under a cap |
+
+Cue Apps work this way.[^cue] An app is a program with its own repository and its own database. It runs in an environment Cue hosts and reaches the organisation through one typed client. Some apps are built around an agent. Some never call one.
+
+<Diagram title="A walk-through of one request to an app, with made-up data. A person opens the app and asks how many open orders ACME has and which is the oldest. The app asks who is viewing, and the platform answers with a person record from the directory. The app asks what it has been granted, and the platform returns its grant: read access to Jira and a daily budget. The app starts an agent run with a prompt and a result schema. The platform narrows the run to the grant and counts the spend. The agent calls a function inside the app to read the orders, and the platform returns a typed result marked ok. The app shows that ACME has 14 open orders and the oldest is from 3 March. The platform logs the app and the person. The app wrote its page and its data, and the platform did the rest." caption="A made-up example. The app writes its own page and data. Sign-in, the grant, the agent run and the log come from the platform.">
+  <svg viewBox="0 0 760 420" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="8" y="8" width="744" height="356" rx="10" />
+      <path d="M8 40H752M380 40V364" opacity="0.6" />
+    </g>
+    <g fill="currentColor" opacity="0.35">
+      <circle cx="26" cy="24" r="4" />
+      <circle cx="40" cy="24" r="4" />
+      <circle cx="54" cy="24" r="4" />
+    </g>
+    <text x="380" y="28" fill="currentColor" fontSize="11" textAnchor="middle" opacity="0.6">one request to an app</text>
+    <g fill="currentColor" fontSize="10" letterSpacing="1.5" opacity="0.6">
+      <text x="24" y="62">THE APP ASKS</text>
+      <text x="396" y="62">THE PLATFORM ANSWERS</text>
+    </g>
+
+    <g fill="currentColor">
+      <g className="demo__s1" style={{ fontFamily: "var(--font-sans-stack)" }}>
+        <rect x="24" y="74" width="340" height="46" rx="8" fillOpacity="0.1" />
+        <text x="36" y="93" fontSize="11.5">How many open orders does ACME have,</text>
+        <text x="36" y="109" fontSize="11.5">and which is the oldest?</text>
+      </g>
+
+      <g className="demo__s2">
+        <text x="24" y="148" fontSize="11">who is viewing this page?</text>
+        <rect x="396" y="74" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="95" fontSize="11.5">Priya N.</text>
+        <text x="724" y="95" fontSize="10" textAnchor="end" opacity="0.65">PERSON</text>
+        <text x="408" y="114" fontSize="10" opacity="0.65">the same record the chat agent uses</text>
+      </g>
+
+      <text className="demo__s3" x="24" y="254" fontSize="11.5" fill="var(--accent)" style={{ fontFamily: "var(--font-sans-stack)" }}>Running inside the grant…</text>
+
+      <g className="demo__s4">
+        <text x="24" y="174" fontSize="11">whoami()</text>
+        <rect x="396" y="136" width="340" height="54" rx="8" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        <text x="408" y="157" fontSize="11.5" fill="var(--accent)">the grant</text>
+        <text x="724" y="157" fontSize="10" textAnchor="end" opacity="0.65">SET BY AN ADMIN</text>
+        <text x="408" y="176" fontSize="10" opacity="0.65">tools: jira read · budget: a daily cap</text>
+      </g>
+
+      <g className="demo__s5">
+        <text x="24" y="200" fontSize="11">runs.run(prompt, resultSchema, tools)</text>
+        <rect x="396" y="198" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="219" fontSize="11.5">agent run</text>
+        <text x="724" y="219" fontSize="10" textAnchor="end" opacity="0.65">CLAMPED</text>
+        <text x="408" y="238" fontSize="10" opacity="0.65">tools narrowed to the grant · spend counted</text>
+      </g>
+
+      <g className="demo__s6">
+        <text x="24" y="226" fontSize="11">getOpenOrders("ACME")  in the app</text>
+        <rect x="396" y="260" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="281" fontSize="11.5">typed result</text>
+        <text x="724" y="281" fontSize="10" textAnchor="end" opacity="0.65">OK</text>
+        <text x="408" y="300" fontSize="10" opacity="0.65">count: 14 · oldest: 3 March</text>
+      </g>
+
+      <g className="demo__s7">
+        <g style={{ fontFamily: "var(--font-sans-stack)" }}>
+          <rect x="24" y="270" width="340" height="80" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+          <text x="36" y="292" fontSize="11.5">ACME has 14 open orders.</text>
+          <text x="36" y="308" fontSize="11.5">The oldest was placed on 3 March.</text>
+        </g>
+        <text x="396" y="342" fontSize="9.5" letterSpacing="1.2" opacity="0.6">LOGGED: THE APP AND THE PERSON</text>
+      </g>
+    </g>
+
+    <g fill="currentColor" fontSize="11" letterSpacing="1.5">
+      <text x="8" y="397" opacity="0.6">THE APP WROTE ITS PAGE AND ITS DATA</text>
+    </g>
+    <text x="752" y="399" fill="var(--accent)" fontSize="15" fontWeight="600" textAnchor="end">THE PLATFORM DID THE REST</text>
+  </svg>
+</Diagram>
+
+## Step 1: give the app its own identity
+
+The usual internal tool runs on a shared service account or on one engineer's personal token. Then the audit log says "the bot did it", or it names a person who never saw the action. The shared account is usually a super-user as well. In one 2025 case an assistant reached a database through a key that skips row-level security, and a planted support ticket made it leak tokens. The authors' summary: "No permissions were violated."[^supabase]
+
+In Cue an admin registers the app, and the app becomes a subject in the permission system from Part 2, beside people and teams. It gets a credential of its own.
+
+The credential is delivered into the app's environment and never shown on a screen. The client trades it for short-lived tokens, so the app's code never handles either. The app holds no user's token and needs no OAuth client. An admin can suspend it in one step.
+
+This is where the standards are heading. The IETF's draft on agent identity says agents must be uniquely identified and should hold short-lived credentials. Microsoft's directory now gives each agent a record of its own.[^standards]
+
+## Step 2: write the grant
+
+An identity alone can do nothing. An admin attaches a grant to it.
+
+| The grant covers | What the app gets | Never included |
+| --- | --- | --- |
+| Tools | The tool groups an admin picks. Each is opt-in. | |
+| Knowledge | Documents shared with it, and the ones it creates | Anything not shared with it |
+| Events | The sources an admin picks. None by default. | Direct messages and private channels |
+| People and teams | Read-only names, teams and who leads them | Contact details and private teams |
+| Secrets | The names of secrets it may use | Any secret's value |
+| Budget | A daily and a monthly cap, and rate limits | |
+
+Two details are worth copying. A change to the grant applies on the app's next request, so nothing is redeployed. And a private team is not hidden behind an error. It is missing from the list, the same as a team that does not exist.
+
+## Step 3: let the app decide how the agent behaves
+
+The platform decides what an app may touch. The app decides everything else, on every call.
+
+```ts
+const client = CueClient.fromEnv()
+const me = await client.whoami() // what was I granted?
+
+const run = await client.runs.run({
+  prompt: 'How many open orders does ACME have, and what is the oldest?',
+  resultSchema: z.object({ count: z.number(), oldest: z.string() }),
+  tools: {
+    getOpenOrders: {
+      description: 'Count and summarise open orders for an account.',
+      inputSchema: z.object({ account: z.string() }),
+      handler: async ({ account }) => db.orders.summariseOpen(account),
+    },
+  },
+})
+if (run.status === 'ok') render(run.data)
+```
+
+- `whoami` comes first. The app plans from what it was granted and does not assume.
+- Each call carries its own prompt, model tier, tool list and result schema. The platform clamps all of them to the grant.
+- The result is one of `ok`, `cannot` or `invalid`. The app never parses prose to find out whether a run worked.
+- `tools` are functions in the app's own process. The run pauses, the app answers from its own database, and the run continues. The app's private data reaches the agent and never becomes a platform tool.
+
+The client's types are the same schemas the server validates with, so the two cannot drift apart.
+
+## Step 4: know who is looking, and log both names
+
+One helper tells the app which person is viewing its page. It returns that person's ID from the directory, the same record the chat agent uses.
+
+An app is shared through the share panel from Part 2: with a person, a team or the whole organisation. One role opens the app and nothing else in its environment. Every write is logged against the app and the person it acted for.[^act] Spend shows up as its own line in analytics. It stays out of the adoption figures, which count people.
+
+{/* TODO (Chaitanya): one real app here. What it does, who uses it, and what it did not have to build. The docs name none. */}
+
+## Step 5: let the app hear what happens
+
+An app does not have to wait for a person. The event stream that fires watches in Part 3 can reach an app too. An admin grants it sources, such as GitHub or Jira, and Cue delivers each matching event to the app as a signed webhook. The app can also pull them.
+
+Nothing arrives by default. Direct messages and private channels never arrive at all. A filter in the app's request can narrow the grant and can never widen it.
+
+## What you give up
+
+In chat, Cue asks before it writes. A watch moves that approval to setup time. An app moves it to the grant. Granting an app a write-capable tool group is the human decision, and after that its runs write without stopping to ask. The docs say it plainly: "audit is not approval, and the grant is the authorization."
+
+An app that wants a sign-off builds one. It posts a button in Slack through the platform and reads the click.
+
+A thread the app starts belongs to the app. A small router assigns each message to its owner before any model runs. The chat agent never reads an app's thread unless someone mentions it there. The starter project ships a test file for the app's own checks, and the build fails if that file is deleted.
+
+Three limits today. An app runs only inside an environment Cue hosts. Each environment holds one app. And an app posts to Slack under the Cue bot's name. It has no name of its own yet.
+
+## Which kind of extension to build
+
+| | Custom tool | Mini App | Cue App | MCP server |
+| --- | --- | --- | --- | --- |
+| What it is | One function the agent calls | A panel beside the chat | A program with its own data | Someone else's tools |
+| Whose permissions | The caller's | The viewer's | Its own, inside a grant | A shared key, or each user's |
+| Before a write | Asks each time | Asks each time | The grant decides | Asks each time |
+
+The rule under the table: code that acts for the person in front of it should borrow that person's permissions. Code that runs when nobody is there needs an identity of its own, a grant and a budget. An org-level agent ends up with both kinds, and the directory from Part 1 serves both.
+
+## Three ways work starts
+
+That closes the series. An org-level agent has three ways for work to start, and each has its own gate.
+
+| | Chat | A watch | An app |
+| --- | --- | --- | --- |
+| What starts it | A person asks | A schedule or an event | A program calls |
+| Before a write | Asks each time | The declared targets decide | The grant decides |
+| Who answers for it | The person who asked | The owner | The admin who wrote the grant |
+| The log names | The person | The watch, the run and the event | The app and the person |
+
+All three share one directory, one set of permissions, one event stream and one log. That is why the base came first. It is also why an app can be small: it brings a page and its data, and borrows the rest.
+
+[^cue]: Cue's public docs: [Cue Apps](https://cue.faethtx.io/docs/product/cue-apps.md) and the [build guide](https://cue.faethtx.io/docs/guides/build-a-cue-app.md). The code is adapted from the guide. ACME, Priya and the order numbers are made up.
+
+[^supabase]: General Analysis, ["Supabase MCP security: how prompt injection leaked private tables"](https://www.generalanalysis.com/blog/supabase-mcp-blog), July 2025.
+
+[^standards]: IETF WIMSE working group, [draft-ietf-wimse-aims](https://datatracker.ietf.org/doc/html/draft-ietf-wimse-aims), November 2026, still a draft. Microsoft, [Entra Agent ID](https://learn.microsoft.com/en-us/entra/agent-id/agent-identities).
+
+[^act]: OAuth token exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) calls this delegation: the person is the subject and the program is the actor. GitHub Apps [show both](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user) when an app acts for a user. It covers one hop. There is no standard yet for carrying the chain when one agent calls another.

@@ -1,0 +1,223 @@
+---
+title: "How to build an org-level agent, part 3: watches that run with nobody there"
+description: A personal agent waits for you to ask. An org-level agent sits on every event the company produces, and most work starts with nobody in a chat. How Cue's watches turn a schedule or an event into work, why most runs never call a model, and what bounds them. Part 3 of a series.
+date: 2026-12-03
+tags: [agents, events, harness]
+projects: [Cue]
+---
+
+A personal agent waits for you to ask. An org-level agent cannot work that way. It sits on every pull request, ticket and message the company produces, and most of them arrive while nobody is in a chat.
+
+[Part 1](/blog/org-level-agent-people-directory/) built the directory and put every event on one stream. [Part 2](/blog/org-level-agent-permissions/) set who may see and change what. Both assumed a person who asks and approves. This part covers work that starts with nobody there. A schedule fires or an event arrives, and something has to decide what happens next.
+
+Cue calls these watches.[^cue] A watch is a standing instruction: what to look at, when to look, and what to do when something matters. The part I would copy is the order of the checks. A watch reaches a model only after cheaper checks have passed, and most runs never get that far.
+
+<Diagram title="A walk-through of one watch, with made-up data. The owner's standing instruction reads: tell the payments channel when the build on main fails three times in an hour. At 09:02 a build fails on main, and the watch's trigger matches the event. At 09:14 and 09:31 two more builds fail, and the watch batches the three events into one run. The run starts with a table of three rows. A SQL check finds three rows, none from a bot, and passes. The watch delivers from a template to the payments channel, the only target it declared. The message says the build on main has failed three times since 09:02. The log records the watch, the run and the events. Three events became one message, and no model was called." caption="A made-up example. Three events become one message, and no model runs at any point.">
+  <svg viewBox="0 0 760 420" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="8" y="8" width="744" height="356" rx="10" />
+      <path d="M8 40H752M380 40V364" opacity="0.6" />
+    </g>
+    <g fill="currentColor" opacity="0.35">
+      <circle cx="26" cy="24" r="4" />
+      <circle cx="40" cy="24" r="4" />
+      <circle cx="54" cy="24" r="4" />
+    </g>
+    <text x="380" y="28" fill="currentColor" fontSize="11" textAnchor="middle" opacity="0.6">one watch, nobody asking</text>
+    <g fill="currentColor" fontSize="10" letterSpacing="1.5" opacity="0.6">
+      <text x="24" y="62">WHAT HAPPENS</text>
+      <text x="396" y="62">WHAT THE WATCH DOES</text>
+    </g>
+
+    <g fill="currentColor">
+      <g className="demo__s1" style={{ fontFamily: "var(--font-sans-stack)" }}>
+        <rect x="24" y="74" width="340" height="46" rx="8" fillOpacity="0.1" />
+        <text x="36" y="93" fontSize="11.5">Tell #payments when the build on main</text>
+        <text x="36" y="109" fontSize="11.5">fails three times in an hour.</text>
+      </g>
+
+      <g className="demo__s2">
+        <text x="24" y="148" fontSize="11">09:02  build failed on main</text>
+        <rect x="396" y="74" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="95" fontSize="11.5">trigger</text>
+        <text x="724" y="95" fontSize="10" textAnchor="end" opacity="0.65">EVENT</text>
+        <text x="408" y="114" fontSize="10" opacity="0.65">matches the filter: failed, on main</text>
+      </g>
+
+      <text className="demo__s3" x="24" y="254" fontSize="11.5" fill="var(--accent)" style={{ fontFamily: "var(--font-sans-stack)" }}>Nobody is in a chat. No model has run…</text>
+
+      <g className="demo__s4">
+        <text x="24" y="174" fontSize="11">09:14  build failed on main</text>
+        <text x="24" y="200" fontSize="11">09:31  build failed on main</text>
+        <rect x="396" y="136" width="340" height="54" rx="8" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        <text x="408" y="157" fontSize="11.5" fill="var(--accent)">batch</text>
+        <text x="724" y="157" fontSize="10" textAnchor="end" opacity="0.65">3 IN AN HOUR</text>
+        <text x="408" y="176" fontSize="10" opacity="0.65">three events, one run</text>
+      </g>
+
+      <g className="demo__s5">
+        <text x="24" y="226" fontSize="11">one run starts, with a table of 3 rows</text>
+        <rect x="396" y="198" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="219" fontSize="11.5">decide</text>
+        <text x="724" y="219" fontSize="10" textAnchor="end" opacity="0.65">SQL</text>
+        <text x="408" y="238" fontSize="10" opacity="0.65">3 rows, none from a bot · pass</text>
+      </g>
+
+      <g className="demo__s6">
+        <rect x="396" y="260" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="281" fontSize="11.5">deliver</text>
+        <text x="724" y="281" fontSize="10" textAnchor="end" opacity="0.65">DECLARED</text>
+        <text x="408" y="300" fontSize="10" opacity="0.65">#payments only · from a template</text>
+      </g>
+
+      <g className="demo__s7">
+        <g style={{ fontFamily: "var(--font-sans-stack)" }}>
+          <rect x="24" y="270" width="340" height="80" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+          <text x="36" y="290" fontSize="10" opacity="0.65">#payments</text>
+          <text x="36" y="310" fontSize="11.5">The build on main has failed 3 times</text>
+          <text x="36" y="326" fontSize="11.5">since 09:02. Latest: run 418.</text>
+        </g>
+        <text x="396" y="342" fontSize="9.5" letterSpacing="1.2" opacity="0.6">LOGGED: THE WATCH, THE RUN, THE EVENTS</text>
+      </g>
+    </g>
+
+    <g fill="currentColor" fontSize="11" letterSpacing="1.5">
+      <text x="8" y="397" opacity="0.6">THREE EVENTS, ONE MESSAGE</text>
+    </g>
+    <text x="752" y="399" fill="var(--accent)" fontSize="15" fontWeight="600" textAnchor="end">NO MODEL CALLED</text>
+  </svg>
+</Diagram>
+
+## What changes at org level
+
+| | A personal agent | An org-level agent |
+| --- | --- | --- |
+| What starts the work | You ask | A schedule or an event, with nobody there |
+| How much arrives | Your own mail and calendar | Every event from every tool the company uses |
+| Who approves a write | You, each time | The owner, once, when the watch is set up |
+| When it breaks | You notice | It pauses and tells its owner |
+
+## Step 1: give every watch the same four parts
+
+- Triggers say when to run: a schedule, an event, or both.
+- Fetch says what to look at. It uses the same tools the agent uses in chat.
+- Decide says whether anything matters.
+- Deliver says where the result goes: a message, a document, a ticket.
+
+A feed reader with no model and a pull request reviewer with a full agent run are the same object. Only the parts differ. That gives every watch one run history, one cost figure and one log.
+
+## Step 2: trigger on events, and batch the noisy ones
+
+Any event Cue takes in can be a trigger: a pull request opened, a ticket moved, a message posted. A filter on the event's fields narrows it.
+
+The filter can read the owner's record in the directory. "Tell me when someone requests my review" compares each event with the owner's linked GitHub account. If the owner has no linked account, the filter matches nothing.
+
+Events at org level come in bursts, so three protections sit in front of every watch.
+
+- Batch them. A watch can wait for three failures in an hour before it fires, and a passing build resets the count. The batch arrives as one run.
+- Drop the repeats. GitHub re-sends a delivery under the same ID, so the same webhook must never fire a watch twice.[^dup]
+- Spread the schedules. People set daily jobs to midnight.[^cron] Cue shifts each watch's time a little, so a thousand midnight watches do not hit one API together.
+
+## Step 3: hand the event over as a table
+
+An event that fires a watch arrives as data. One event is a row, and a batch is a table the watch can query with SQL. Nothing is pasted into a prompt.
+
+Fetch can add to it: the diff, the linked ticket, the last build. Each result is a table too, and SQL joins them. This is the idea from [an earlier post](/blog/sql-over-tool-results/), where tool results are stored as tables. Here the query is written once, when the watch is set up.
+
+A watch also remembers what it has seen, so the next run can tell new items from old ones without a model. And every source is tested against the real endpoint before the watch is saved. A watch with a broken fetch cannot be created.
+
+## Step 4: decide on the cheapest rung
+
+<Diagram title="Four checks in a row, cheapest first. The first is an event filter on the event's fields, and an event that fails it is dropped before any run exists. The second is a SQL check on what was fetched, and a run that fails it stops with no model called. The third is an optional small model that answers yes or no, and a run that fails it stops at a small cost. The fourth is a full agent run with the same tools as chat, and it delivers or skips." caption="Each check costs more than the one before it. A run stops at the first check that fails.">
+  <svg viewBox="0 0 760 210" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="20" y="62" width="150" height="56" rx="6" />
+      <rect x="215" y="62" width="150" height="56" rx="6" />
+      <rect x="410" y="62" width="150" height="56" rx="6" />
+      <path className="flow__wire" d="M170 90H215M365 90H410M560 90H590" />
+      <path d="M95 118V166M290 118V166M485 118V166M665 118V166" strokeOpacity="0.5" />
+    </g>
+    <rect x="590" y="62" width="150" height="56" rx="6" fill="none" stroke="var(--accent)" strokeWidth="2" />
+    <circle r="4" className="flow__dot"><animateMotion dur="2.4s" repeatCount="indefinite" path="M170 90H215" /></circle>
+    <circle r="4" className="flow__dot"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite" path="M290 118V166" /></circle>
+    <g fill="currentColor" fontSize="10" letterSpacing="1.5" textAnchor="middle" opacity="0.6">
+      <text x="95" y="46">NO RUN YET</text>
+      <text x="290" y="46">NO MODEL</text>
+      <text x="485" y="46">SMALL MODEL</text>
+      <text x="665" y="46">FULL MODEL</text>
+    </g>
+    <g fill="currentColor" fontSize="12.5" textAnchor="middle">
+      <text x="95" y="87">event filter</text>
+      <text x="290" y="87">SQL check</text>
+      <text x="485" y="87">quick model check</text>
+      <text x="665" y="87" fill="var(--accent)">agent run</text>
+    </g>
+    <g fill="currentColor" fontSize="10.5" textAnchor="middle" opacity="0.7">
+      <text x="95" y="105">on the event's fields</text>
+      <text x="290" y="105">on what was fetched</text>
+      <text x="485" y="105">yes or no, optional</text>
+      <text x="665" y="105">same tools as chat</text>
+    </g>
+    <g fill="currentColor" fontSize="11" textAnchor="middle" opacity="0.8">
+      <text x="95" y="184">dropped, no run</text>
+      <text x="290" y="184">stops, no model called</text>
+      <text x="485" y="184">stops, small cost</text>
+      <text x="665" y="184">delivers, or skips</text>
+    </g>
+  </svg>
+</Diagram>
+
+The docs put the result in one line: "If nothing changed, the watch never bills a model." Which rungs a watch uses gives three kinds.
+
+| Kind | What runs | Good for |
+| --- | --- | --- |
+| Pipe it | Fetch, SQL and a message template. No model. | A failed build, a new feed item, a review request |
+| Model only when needed | The SQL check, then a small model, then the agent | A busy channel where most messages are noise |
+| Reason about it | A full agent run on what was fetched | A weekly summary, a judgement call, a draft reply |
+
+Decide protects people as well as the budget. Google's SRE book has a rule for alerts: "Every page should be actionable."[^sre] A watch that posts on every event gets muted, and then it tells nobody anything.
+
+{/* TODO (Chaitanya): one real watch here. What it watches, how often its trigger fires, and what share of its runs stop before any model is called. */}
+
+## Step 5: declare where it may write
+
+In chat, Cue asks before each write, as [Part 2](/blog/org-level-agent-permissions/) showed. Nobody is there to ask when a watch runs, so the decision moves to setup time.
+
+The owner lists the watch's targets when they create it: this channel, this document, this Jira project. Cue shows a preview built from real fetched data, with the rendered message and a cost estimate for each run. The watch goes live only when the owner approves it.
+
+After that, the list is the gate. A watch that names one channel can post only there. If its agent run tries another, the tool answers with the declared targets, and the agent corrects itself on its next turn.
+
+Delivery has two modes. A template fills in from the fetched data with no model. Or the agent picks the arguments, inside the declared targets.
+
+## Step 6: give it an owner, and log the cause
+
+Every watch has an owner, and the owner is a person in the directory. A watch is written by a person, or by the agent with that person's approval.
+
+Cue once planned a background router that matched every event to a document by itself. It shipped as a watch you point at a document. The roadmap gives the reason: a silent router would be "autonomy nobody asked for".
+
+- A watch is shared the way a document is. Its owner is one person, and a team can see and edit it through the same share panel.
+- A watch that reads the owner's own mail or calendar uses the owner's connection. Sharing it takes the owner's explicit yes, which is the share guard from Part 2.
+- When delivery fails, the watch pauses and tells its owner. When a source is unhealthy, it backs off.
+- The log runs both ways. From a changed document you can walk back to the watch run, the event and the webhook. From an event you can list everything it caused.
+- Spend is counted for each watch. Analytics shows its cost per delivery, and what it spent on runs that delivered nothing.
+
+## What it will not do
+
+- A watch cannot widen itself. It may tune its schedule or add a source inside limits the owner set. A new target, a new owner or a change to those limits goes back to the owner.
+- No write gets its own approval. The declared list is the approval.
+- A watch can start another watch, and the chain stops at two deep.
+- Runs do not pile up. If a run is still going when the trigger fires again, the watch skips, cancels or queues, as its owner chose. An hourly cap skips the rest and records why.
+
+## Next: what the base makes cheap
+
+That completes the base of an org-level agent: a directory, permissions on everything, and work that starts from a schedule or an event. You can stop here and have an agent that serves a company.
+
+[Part 4](/blog/org-level-agent-apps/) covers what the base buys you. A team can build its own app on it, and bring only a page and its data.
+
+[^cue]: Cue's public docs: [Watches](https://cue.faethtx.io/docs/product/watches.md), [how it works](https://cue.faethtx.io/docs/how-it-works.md) and the roadmap note on [events and knowledge](https://cue.faethtx.io/docs/roadmap/event-to-doc-routing.md). The example is adapted from the docs. The channel, the times and the run number are made up.
+
+[^dup]: GitHub, [Best practices for using webhooks](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks). A redelivery carries the same delivery ID as the original.
+
+[^cron]: Google, *Site Reliability Engineering*, chapter 24, [Distributed Periodic Scheduling with Cron](https://sre.google/sre-book/distributed-periodic-scheduling/). It names the thundering herd, and adds a crontab option that lets the system pick the time.
+
+[^sre]: Google, *Site Reliability Engineering*, chapter 6, [Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/).

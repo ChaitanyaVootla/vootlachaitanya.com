@@ -1,0 +1,193 @@
+---
+title: "How to build an org-level agent, part 2: permissions and sharing"
+description: A personal agent may read everything you can. An org-level agent answers everyone, often in a room other people read. How Cue keeps things private by default, gates reads inside the tools, asks before a write, and decides what travels with a share. Part 2 of a series.
+date: 2026-12-02
+tags: [agents, permissions, harness]
+projects: [Cue]
+---
+
+A personal agent can read everything you can, because it only ever answers you. An org-level agent answers everyone. The same agent that reads your mail on Monday answers a question in a team channel on Tuesday.
+
+[Part 1](/blog/org-level-agent-people-directory/) built the directory, so the agent knows who is asking. This part covers what that person may see, what the agent may change, and what happens when something is shared. Cue is the example again.[^cue]
+
+One rule runs through every step. The gate lives in the data or in the tool. The model never makes the decision, so no prompt can talk it round.
+
+<Diagram title="A walk-through of one question in a chat scoped to a team, with made-up data. Priya asks what the team knows about the ACME renewal, in a chat scoped to the Payments team. The platform knows the asker is Priya, acting as the Payments team. The agent searches documents for the ACME renewal. A filter inside the tool finds three matches, and the team can see two of them. Two documents come back, and Priya's own private notes are missing from the list. The agent then wants to update the ACME ticket, and the write waits until Priya approves it. The answer says the renewal is due on 1 March and names the team's renewal plan as the source. The log records the person, the scope and the approval. The model never saw the private notes, because the tool did the gating." caption="A made-up example. The private notes never reach the model, so nothing in the prompt has to protect them.">
+  <svg viewBox="0 0 760 420" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="8" y="8" width="744" height="356" rx="10" />
+      <path d="M8 40H752M380 40V364" opacity="0.6" />
+    </g>
+    <g fill="currentColor" opacity="0.35">
+      <circle cx="26" cy="24" r="4" />
+      <circle cx="40" cy="24" r="4" />
+      <circle cx="54" cy="24" r="4" />
+    </g>
+    <text x="380" y="28" fill="currentColor" fontSize="11" textAnchor="middle" opacity="0.6">one question in a team chat</text>
+    <g fill="currentColor" fontSize="10" letterSpacing="1.5" opacity="0.6">
+      <text x="24" y="62">THE AGENT ASKS</text>
+      <text x="396" y="62">THE GATE ANSWERS</text>
+    </g>
+
+    <g fill="currentColor">
+      <g className="demo__s1" style={{ fontFamily: "var(--font-sans-stack)" }}>
+        <rect x="24" y="74" width="340" height="46" rx="8" fillOpacity="0.1" />
+        <text x="36" y="93" fontSize="11.5">What do we know about the ACME renewal?</text>
+        <text x="36" y="109" fontSize="10" opacity="0.65">chat scope: Payments team</text>
+      </g>
+
+      <g className="demo__s2">
+        <text x="24" y="148" fontSize="11">who is asking, and as what?</text>
+        <rect x="396" y="74" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="95" fontSize="11.5">Priya N.</text>
+        <text x="724" y="95" fontSize="10" textAnchor="end" opacity="0.65">PERSON</text>
+        <text x="408" y="114" fontSize="10" opacity="0.65">acting as the Payments team</text>
+      </g>
+
+      <text className="demo__s3" x="24" y="254" fontSize="11.5" fill="var(--accent)" style={{ fontFamily: "var(--font-sans-stack)" }}>Searching inside the team's scope…</text>
+
+      <g className="demo__s4">
+        <text x="24" y="174" fontSize="11">search documents: "ACME renewal"</text>
+        <rect x="396" y="136" width="340" height="54" rx="8" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        <text x="408" y="157" fontSize="11.5" fill="var(--accent)">the filter</text>
+        <text x="724" y="157" fontSize="10" textAnchor="end" opacity="0.65">INSIDE THE TOOL</text>
+        <text x="408" y="176" fontSize="10" opacity="0.65">3 matches · the team can see 2</text>
+      </g>
+
+      <g className="demo__s5">
+        <text x="24" y="200" fontSize="11">results: 2 documents</text>
+        <rect x="396" y="198" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="219" fontSize="11.5">renewal plan · pricing sheet</text>
+        <text x="724" y="219" fontSize="10" textAnchor="end" opacity="0.65">1 LEFT OUT</text>
+        <text x="408" y="238" fontSize="10" opacity="0.65">Priya's private notes are missing from the list</text>
+      </g>
+
+      <g className="demo__s6">
+        <text x="24" y="226" fontSize="11">update the ACME ticket</text>
+        <rect x="396" y="260" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="281" fontSize="11.5">write</text>
+        <text x="724" y="281" fontSize="10" textAnchor="end" opacity="0.65">WAITS</text>
+        <text x="408" y="300" fontSize="10" opacity="0.65">nothing changes until Priya approves</text>
+      </g>
+
+      <g className="demo__s7">
+        <g style={{ fontFamily: "var(--font-sans-stack)" }}>
+          <rect x="24" y="270" width="340" height="80" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+          <text x="36" y="292" fontSize="11.5">The renewal is due on 1 March.</text>
+          <text x="36" y="308" fontSize="11.5">Source: the Payments renewal plan.</text>
+        </g>
+        <text x="396" y="342" fontSize="9.5" letterSpacing="1.2" opacity="0.6">LOGGED: PERSON, SCOPE, APPROVAL</text>
+      </g>
+    </g>
+
+    <g fill="currentColor" fontSize="11" letterSpacing="1.5">
+      <text x="8" y="397" opacity="0.6">THE MODEL NEVER SAW THE PRIVATE NOTES</text>
+    </g>
+    <text x="752" y="399" fill="var(--accent)" fontSize="15" fontWeight="600" textAnchor="end">THE TOOL DID THE GATING</text>
+  </svg>
+</Diagram>
+
+## What changes at org level
+
+| | A personal agent | An org-level agent |
+| --- | --- | --- |
+| Who is asking | Always you | A different person on every run |
+| Where the answer lands | Your own screen | Often a room other people read |
+| Who approves a write | You | The person who asked, and nobody else |
+| What the operator can read | Everything. The operator is you. | That a thing exists and who owns it |
+
+## Step 1: start private, and share one way
+
+Everything a person makes in Cue starts private to them: chats, documents, dashboards, watches and environments. Access is granted on each thing, to a person, a team or the whole organisation, as viewer, editor or owner.[^fga]
+
+One share panel serves every kind of thing. Cue once had five share dialogs, one for each kind, and five dialogs drift into five sets of rules.
+
+## Step 2: gate inside the tool, and return less
+
+The agent acts as the person who asked. Every tool that lists or reads filters its results to that person before the model sees them. Something they cannot open is missing from the result, the same as something that does not exist. An "access denied" error would tell the reader that the thing is there.
+
+The model cannot leak what it never held. Simon Willison calls the dangerous mix the lethal trifecta: private data, untrusted content, and a way to send data out.[^trifecta] A prompt cannot remove any of the three. A filter inside the tool removes the first.
+
+Helpers get the same treatment. A sub-agent inherits the limits of the run that started it and cannot widen them.
+
+## Step 3: keep the company's connections and a person's apart
+
+An org-level agent holds two kinds of connection, and they need different rules.
+
+| | The company's connection | A person's connection |
+| --- | --- | --- |
+| Examples | GitHub, Jira, the Slack app | Their own mail, calendar and Slack search |
+| Who connects it | An admin, once | Each person, for themselves |
+| What it reaches | The repositories and projects the admin picked | Only what that person can open |
+| A write shows up as | The agent | That person |
+| Who can switch it off | An admin | The person, at any time |
+
+Personal data enters only through a connection that person made. It is read only on their behalf, and it stops the moment they disconnect.
+
+Ask for the narrow permission first. Cue asks for read access when a person connects an account, and for edit rights only when they first edit something. Meetings work the same way. A host picks which meetings come in, and each one stays private to the host until they share it.
+
+## Step 4: narrow a shared room further
+
+"Everything I can see" is too much for a room other people read.
+
+- A chat can be scoped to a team. Every tool then filters to what that team can see, and personal resources stay out. The scope is fixed for the life of the chat.
+- In a Slack channel, Cue acts only when someone addresses it. It reads the thread and the messages just above the mention.
+- A question Cue asks can be answered only by the person it asked. In a shared channel, a write can be approved only by that person or an admin.
+- A Cue link posted in a channel gets a card that names the kind of page and nothing else. A channel can hold guests and people from other companies, and its history is kept.
+
+{/* TODO (Chaitanya): what happens to personal tools (mail, calendar) in a team-scoped chat or a channel mention? The docs say personal resources stay personal and do not mention personal connections. If they are blocked there, say so here. It would be the strongest example in the post. */}
+
+## Step 5: ask before a write, and ask the right person
+
+Reads run. Writes wait. Cue shows the action with its recipients or its target, and the person who asked approves or rejects it.
+
+- A tool from an outside server gets a default from its name and its hints: reads run, writes ask. An admin can change any of them. If the server later changes a tool's definition, Cue sets the tool aside until an admin approves it again.
+- A tool Cue writes for you is reviewed as source before it can run, and again after every edit.
+- Nothing that reaches another person starts by itself. Notifications and actions across people need a request from a person first.
+- Spend has a gate too. Caps for each person and for the organisation are checked before every run.
+
+## Step 6: decide what travels with a share
+
+This is the hard part of sharing. Some things carry access of their own, and a share must never hand that access over by accident.
+
+| What you share | What goes with it | The guard |
+| --- | --- | --- |
+| A document or dashboard | Its content | A role: viewer or editor |
+| A chat | The whole conversation | Only its owner can write in it |
+| A stored credential | The right to call the hosts it lists | Nobody can view the value, admins included |
+| A custom tool | A function to run | The credential it uses stays behind |
+| A watch that reads its owner's mail | Results drawn from that mail | The owner must agree first, and the watch shows a badge |
+
+The rest of the rules are small, and each one closes a real gap.
+
+- You can share only what you are allowed to share.
+- A team grant reaches everyone the team's hierarchy includes. The panel shows exactly who before you add it.
+- Turning off organisation-wide access removes that grant only. Direct invites stay.
+- A share sends no message. The item appears in the other person's list.
+- Ownership moves only by an explicit transfer. Moving a team shows what its members gain and lose before it is saved.
+- Every share change is logged with who made it, when and why.
+
+## Step 7: keep the admin out of the content
+
+An admin runs the deployment: models, budgets, sign-in and teams. That job needs to know what exists. It does not need the content.
+
+So every shareable thing has two views. One holds the name, the owner, the shares and the date of the last change, and an admin can open it. The other holds the content, and being an admin does not open it.
+
+When an admin must read something, they break glass: a written reason, one hour of access, and an entry on the record. An organisation-wide switch exists for incidents, and it is logged too. Stored credentials are out of reach either way.
+
+## What it will not do
+
+- It cannot protect you from someone with full access to the servers. The docs say so plainly.
+- A web search sends the query to an outside service, so regulated data must stay out of the query.
+- Break-glass needs one admin today. A second admin's sign-off is planned.
+- A shared chat is read-only. Writing together in one chat is not built.
+
+## Next: work that starts with nobody there
+
+Every gate so far assumed a person. Someone asked, and someone approved. [Part 3](/blog/org-level-agent-watches/) covers watches, where a schedule or an event starts the work and the approval moves to setup time. [Part 4](/blog/org-level-agent-apps/) covers the apps you can build once this base exists.
+
+[^cue]: Cue's public docs: [security and deployment](https://cue.faethtx.io/docs/security.md), [teams](https://cue.faethtx.io/docs/product/teams.md), [sharing a resource](https://cue.faethtx.io/docs/guides/share-a-resource.md) and [your data and privacy](https://cue.faethtx.io/docs/guides/manage-your-data-and-privacy.md). Priya, ACME and the renewal are made up.
+
+[^fga]: Cue's permissions run on [OpenFGA](https://openfga.dev/docs/concepts), an open implementation of the ideas in Google's [Zanzibar](https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/). Every grant is a relationship between a subject and one thing, so there are no role buckets such as "engineer" to keep in step.
+
+[^trifecta]: Simon Willison, ["The lethal trifecta for AI agents: private data, untrusted content, and external communication"](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/), June 2025.

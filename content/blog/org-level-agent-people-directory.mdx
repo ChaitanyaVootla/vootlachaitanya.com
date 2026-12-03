@@ -1,0 +1,209 @@
+---
+title: "How to build an org-level agent, part 1: the people directory"
+description: A personal agent only has to know who you are. An agent for a whole organisation has to know who everyone is, across GitHub, Slack and Jira. How Cue links every account to one person, and what the agent does with that. Part 1 of a series.
+date: 2026-12-01
+tags: [agents, identity, harness]
+projects: [Cue]
+---
+
+A personal agent works for one person. It signs in as that person and reads what that person can read. It never has to ask who anyone is. An org-level agent works for everyone in a company at once, across tools the whole company shares, and that changes what you build first.
+
+Take a question an org-level agent gets every day: what did Priya do this week? To GitHub she is `priya-n`. To Slack she is a user ID, and to Jira an account number. An agent with those three tools sees three strangers and has to guess which of them are her.
+
+So the first thing to build is a directory: one record per person, with every account linked to it. Cue, the org-level agent I build at work, keeps one for the whole organisation.[^cue] This post covers how it is put together and what the agent does with it.
+
+It is the first of four parts. [Part 2](/blog/org-level-agent-permissions/) sets who may see what. [Part 3](/blog/org-level-agent-watches/) adds work that starts with nobody there. [Part 4](/blog/org-level-agent-apps/) covers the apps you can build once that base exists.
+
+<Diagram title="A walk-through of one question, with made-up names. The user asks what Priya has been working on this week. The agent looks the person up once. The directory returns one person record, Priya N., with three accounts linked by email. The agent then asks each tool for the right account: GitHub for pull requests by priya-n, Jira for issues on account 5f1c, and Slack for messages from user U04. Each account is marked as linked. The agent answers that Priya merged two pull requests on billing, closed PAY-311 and is working through the retry bug with the payments team. Every handle came from the directory. Three accounts, three tools, one person." caption="A made-up example. The agent looks the person up once and takes every handle from the record.">
+  <svg viewBox="0 0 760 420" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="8" y="8" width="744" height="356" rx="10" />
+      <path d="M8 40H752M380 40V364" opacity="0.6" />
+    </g>
+    <g fill="currentColor" opacity="0.35">
+      <circle cx="26" cy="24" r="4" />
+      <circle cx="40" cy="24" r="4" />
+      <circle cx="54" cy="24" r="4" />
+    </g>
+    <text x="380" y="28" fill="currentColor" fontSize="11" textAnchor="middle" opacity="0.6">one question about one person</text>
+    <g fill="currentColor" fontSize="10" letterSpacing="1.5" opacity="0.6">
+      <text x="24" y="62">THE AGENT ASKS</text>
+      <text x="396" y="62">THE DIRECTORY KNOWS</text>
+    </g>
+
+    <g fill="currentColor">
+      <g className="demo__s1" style={{ fontFamily: "var(--font-sans-stack)" }}>
+        <rect x="24" y="74" width="340" height="46" rx="8" fillOpacity="0.1" />
+        <text x="36" y="93" fontSize="11.5">What has Priya been working on</text>
+        <text x="36" y="109" fontSize="11.5">this week?</text>
+      </g>
+
+      <g className="demo__s2">
+        <text x="24" y="148" fontSize="11">resolve person: "priya"</text>
+        <rect x="396" y="74" width="340" height="54" rx="8" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        <text x="408" y="95" fontSize="11.5" fill="var(--accent)">Priya N.</text>
+        <text x="724" y="95" fontSize="10" textAnchor="end" opacity="0.65">PERSON</text>
+        <text x="408" y="114" fontSize="10" opacity="0.65">three accounts, linked by email</text>
+      </g>
+
+      <text className="demo__s3" x="24" y="254" fontSize="11.5" fill="var(--accent)" style={{ fontFamily: "var(--font-sans-stack)" }}>Asking each tool for the right account…</text>
+
+      <g className="demo__s4">
+        <text x="24" y="174" fontSize="11">github: pull requests by priya-n</text>
+        <rect x="396" y="136" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="157" fontSize="11.5">GitHub · priya-n</text>
+        <text x="724" y="157" fontSize="10" textAnchor="end" opacity="0.65">LINKED</text>
+        <text x="408" y="176" fontSize="10" opacity="0.65">two pull requests merged</text>
+      </g>
+
+      <g className="demo__s5">
+        <text x="24" y="200" fontSize="11">jira: issues assigned to 5f1c…</text>
+        <rect x="396" y="198" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="219" fontSize="11.5">Jira · 5f1c…</text>
+        <text x="724" y="219" fontSize="10" textAnchor="end" opacity="0.65">LINKED</text>
+        <text x="408" y="238" fontSize="10" opacity="0.65">PAY-311 closed</text>
+      </g>
+
+      <g className="demo__s6">
+        <text x="24" y="226" fontSize="11">slack: messages from U04…</text>
+        <rect x="396" y="260" width="340" height="54" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+        <text x="408" y="281" fontSize="11.5">Slack · U04…</text>
+        <text x="724" y="281" fontSize="10" textAnchor="end" opacity="0.65">LINKED</text>
+        <text x="408" y="300" fontSize="10" opacity="0.65">a thread in #payments</text>
+      </g>
+
+      <g className="demo__s7">
+        <g style={{ fontFamily: "var(--font-sans-stack)" }}>
+          <rect x="24" y="270" width="340" height="80" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+          <text x="36" y="292" fontSize="11.5">Priya merged two pull requests on billing,</text>
+          <text x="36" y="308" fontSize="11.5">closed PAY-311, and is working through the</text>
+          <text x="36" y="324" fontSize="11.5">retry bug with the payments team.</text>
+        </g>
+        <text x="396" y="342" fontSize="9.5" letterSpacing="1.2" opacity="0.6">EVERY HANDLE CAME FROM THE DIRECTORY</text>
+      </g>
+    </g>
+
+    <g fill="currentColor" fontSize="11" letterSpacing="1.5">
+      <text x="8" y="397" opacity="0.6">THREE ACCOUNTS, THREE TOOLS</text>
+    </g>
+    <text x="752" y="399" fill="var(--accent)" fontSize="17" fontWeight="600" textAnchor="end">ONE PERSON</text>
+  </svg>
+</Diagram>
+
+## What changes at org level
+
+| | A personal agent | An org-level agent |
+| --- | --- | --- |
+| Who "me" is | The signed-in user | A person with linked accounts |
+| What it may read | The user's own data | What that person and their teams may |
+| Who it may notify | The user | Linked accounts only |
+| The audit log names | The agent | A person and a cause |
+
+Kosh, my portfolio tracker, has one user and needs none of the right-hand column. Cue serves a whole company, and all four rows arrive at once. Each one needs the same thing underneath: a record of who people are.
+
+## Step 1: one record per account, one per person
+
+Keep two kinds of record. An account is what a platform knows: a login, a user ID, an email. A person is the human. Accounts point at a person, and everything else in the system points at the person too.
+
+Every account is in one of three states.
+
+| State | What it means | What Cue may do |
+| --- | --- | --- |
+| Linked | Tied to a person | Credit the work to them, and notify them |
+| Known | Synced from the platform, no person yet | Store its activity |
+| Unknown | Seen only inside an event | Store its activity |
+
+Email does most of the linking. When a GitHub account and a Slack user share an email, both link to the same person. A confident match links without help. An unclear one waits for an admin, and an account Cue cannot place stays unlinked. Every link is logged and can be undone.
+
+Treat email as a hint and never as the key. The person record has its own ID. OpenID Connect tells apps not to rely on an email being unique. In 2025 Semperis found 9 of 104 SaaS apps open to account takeover because they identified users by email.[^email]
+
+Your identity provider does not do this for you. It creates a person's account in each tool. It does not tell you that a commit author, a chat user and a ticket assignee are that same person.[^scim]
+
+## Step 2: pipe every event in, and link later
+
+The directory is fed by events. Everything enters Cue through an integration: a GitHub webhook, a Slack event, a Jira trigger. Each one becomes an event in a single common shape, with an account on it. Linking runs on that stream as events arrive. The agent never decides to do it.
+
+One event can feed several things at once: the directory, the memory documents, and the standing jobs that wait for it. None of them knows about the others.
+
+The easy design drops events from accounts it does not recognise. Do the opposite. Cue stores the account as Unknown and keeps the event against it. When the account is linked, its history moves to the person. Link a Slack account today and last month's messages count too.
+
+You need this because email misses people. GitHub ties a commit to an account only through the commit's email, and an engineer who commits from a private no-reply address never matches.[^noreply] That account stays unlinked until someone links it by hand.
+
+Some accounts must never become a person. Cue flags bots and service accounts, such as CI runners and Dependabot, and keeps them out of every merge. When someone's account is deleted, the person stays with their history, is marked inactive, and gets nothing routed to them again.
+
+{/* TODO (Chaitanya): one real number or story here. What share of accounts linked by email without help, and which ones needed a hand (personal emails on GitHub, people with two accounts)? */}
+
+## Step 3: add teams, and let a team hold permissions
+
+The agent also needs to know who works with whom.
+
+- Teams nest, up to five levels deep, and each has one parent. A member of a team counts as a member of every team above it.
+- A team can be given access anywhere a person can. One share panel covers documents, dashboards, scheduled jobs and chats.[^fga]
+- Nobody has to type the teams in. Cue imports a team from a Slack channel. It matches members by Slack ID, then by email, and shows who matched and who did not before it saves anything.
+
+## What the agent does with it
+
+<Diagram title="Three accounts on the left, a GitHub login, a Slack user ID and a Jira account, each link to one person record in the middle. The person belongs to a team. On the right, four things hang off the person: permissions, memory, notifications and the audit log." caption="Accounts link to a person. Permissions, memory, notifications and the audit log all hang off the person.">
+  <svg viewBox="0 0 760 240" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="20" y="26" width="170" height="36" rx="6" />
+      <rect x="20" y="82" width="170" height="36" rx="6" />
+      <rect x="20" y="138" width="170" height="36" rx="6" />
+      <rect x="295" y="176" width="170" height="40" rx="6" strokeOpacity="0.6" />
+      <rect x="570" y="14" width="170" height="32" rx="6" />
+      <rect x="570" y="62" width="170" height="32" rx="6" />
+      <rect x="570" y="110" width="170" height="32" rx="6" />
+      <rect x="570" y="158" width="170" height="32" rx="6" />
+      <path className="flow__wire" d="M190 44L295 84M190 100H295M190 156L295 116" />
+      <path className="flow__wire" d="M465 84L570 30M465 94L570 78M465 106L570 126M465 116L570 174" />
+      <path d="M380 132V176" strokeOpacity="0.6" />
+    </g>
+    <rect x="295" y="68" width="170" height="64" rx="6" fill="none" stroke="var(--accent)" strokeWidth="2" />
+    <circle r="4" className="flow__dot"><animateMotion dur="2.4s" repeatCount="indefinite" path="M190 100H295" /></circle>
+    <circle r="4" className="flow__dot"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite" path="M465 94L570 78" /></circle>
+    <g fill="currentColor" fontSize="12.5" textAnchor="middle">
+      <text x="105" y="49">GitHub · priya-n</text>
+      <text x="105" y="105">Slack · U04…</text>
+      <text x="105" y="161">Jira · 5f1c…</text>
+      <text x="380" y="97" fill="var(--accent)" fontSize="14">Priya N.</text>
+      <text x="380" y="116" fontSize="11" opacity="0.7">one person</text>
+      <text x="380" y="201" opacity="0.8">Payments team</text>
+      <text x="655" y="35">permissions</text>
+      <text x="655" y="83">memory</text>
+      <text x="655" y="131">notifications</text>
+      <text x="655" y="179">audit log</text>
+    </g>
+  </svg>
+</Diagram>
+
+- It looks a person up once. One tool takes a name, an email or a handle and returns the person with every linked account. "My open pull requests" works although nobody signed in to GitHub themselves.
+- It acts as the person who asked. The agent can read and change only what that person can, in the web app and in Slack alike. [Part 2](/blog/org-level-agent-permissions/) shows where that is enforced.
+- It can work as a team. A chat scoped to a team sees only what that team can see. Sub-agents inherit the scope, and it cannot change in the middle of a conversation.
+- It keeps memory per person. Cue holds one document per person, project, repository and team. A run asks for this person's document and does not search everything. Of the person documents, the agent writes only to the one for the person it is working for.
+- It refuses to message strangers. Notifications go only to Linked accounts. A reminder can target only the person who set it, so no prompt can turn one into a way to page a colleague.
+- It signs its work. Every change records the person, the cause and the difference. Spend caps are set per person too.
+
+The fifth is the one I would copy first. It is a rule about data, so no prompt has to enforce it.
+
+## What it will not do
+
+- Sub-agents cannot look people up. Only the top-level agent can resolve a person or edit the team graph, and its instructions say never to invent a person's ID.
+- Being in the directory as an admin does not open anyone's content. An admin sees that a document exists and who owns it, and no more.
+- Team import reads Slack channels only. Google groups and GitHub teams are not built yet.
+- A chat has one team scope. A different scope means a new chat.
+
+## Next: who may see what
+
+That is the first layer of an org-level agent: people, their accounts and their teams in one place. Permissions, memory, notifications and the audit log all attach to the person.
+
+[Part 2](/blog/org-level-agent-permissions/) covers the permissions: what a person may see, what the agent may change, and what travels with a share. [Part 3](/blog/org-level-agent-watches/) covers watches, the standing jobs that act on the same event stream while no agent is running.
+
+[^cue]: Cue's public docs describe each part: [identity resolution](https://cue.faethtx.io/docs/product/persons.md), [teams](https://cue.faethtx.io/docs/product/teams.md) and [living knowledge](https://cue.faethtx.io/docs/product/knowledge.md). Priya is made up.
+
+[^email]: [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html), sections 5.1 and 5.7: only the issuer and subject together are unique. Semperis, [nOAuth abuse alert](https://www.semperis.com/blog/noauth-abuse-alert-full-account-takeover/), June 2025. It is a vendor's security research on apps that sign in through Microsoft Entra.
+
+[^scim]: SCIM, the provisioning standard, pushes a user into one app at a time. Its `externalId` is scoped to the system that did the provisioning ([RFC 7643](https://www.rfc-editor.org/rfc/rfc7643), section 3.1), so it is not a key that joins a person across apps.
+
+[^noreply]: GitHub, ["Why are my commits linked to the wrong user?"](https://docs.github.com/en/pull-requests/committing-changes-to-your-project/troubleshooting-commits/why-are-my-commits-linked-to-the-wrong-user). Git has shipped a hand-kept alias file for the same problem for years: [`.mailmap`](https://git-scm.com/docs/gitmailmap).
+
+[^fga]: Cue's permissions run on [OpenFGA](https://openfga.dev/docs/concepts), an open implementation of the ideas in Google's [Zanzibar](https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/). A grant names a subject, and the subject can be "the members of this team", so a membership change needs no change to any grant.
