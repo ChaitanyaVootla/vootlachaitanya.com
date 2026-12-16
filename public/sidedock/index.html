@@ -232,6 +232,8 @@ p + p { margin-top: 0.9em; }
 }
 .copy:hover { background: transparent; color: var(--on-ink); }
 .copy:focus-visible { outline-color: var(--on-ink); }
+.install-time { margin-top: 0.9rem; font-size: 0.95rem; color: var(--ink); }
+.install-time strong { font-weight: 600; }
 .prompt-notes { margin-top: 1rem; font-size: 0.92rem; color: var(--ink-2); }
 .prompt-notes p + p { margin-top: 0.55rem; }
 @media (max-width: 1000px) {
@@ -633,7 +635,7 @@ h3.sub { margin-top: 3.25rem; margin-bottom: 0.6rem; }
         </div>
         <p class="prompt-text" id="prompt-text">Use the <span data-product>sidedock</span> skill to let this app's signed-in users bring their own AI agent into the app. Read the app first, then ask me what you cannot tell from the code. Start with read-only tools. If the site has public pages, also add llms.txt and Markdown twins of them.</p>
       </div>
-      <p data-slot="install-time" hidden></p>
+      <p class="install-time" data-slot="install-time"><strong>About 5 minutes</strong> in our two timed runs: from this prompt to a working agent session in a small Next.js app, with local dev sign-in. Production OAuth is a separate step.</p>
       <div class="prompt-notes">
         <p><span data-link-off="repo">The source is not public yet, so this is how it will work. </span>Add the skill first. In Claude Code the repository is a plugin marketplace: <code>/plugin marketplace add &lt;repository&gt;</code>, then <code>/plugin install <span data-product>sidedock</span>@<span data-product>sidedock</span></code>. Other coding agents can read <code>skills/<span data-product>sidedock</span>/SKILL.md</code> from <span data-link="repo">the repository</span>.</p>
         <p>Not on npm yet: the skill needs a packed copy of the package, and stops to tell you if there is none.</p>
