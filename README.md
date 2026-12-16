@@ -40,6 +40,7 @@ npm run dev        # http://localhost:3000
 | `lib/feed.ts`, `lib/markdown.ts` | The RSS feed (full posts) and the plain-markdown twins                           |
 | `components/`              | Theme toggle, copy-email button, live project preview, blog pieces, MDX components     |
 | `public/`                  | Portrait and `Resume.pdf`                                                              |
+| `public/sidedock/`         | The sidedock landing page, a copy made by `node scripts/sync-sidedock.mjs <sidedock>/site/index.html`. Served here at `/sidedock/` and, through its own CloudFront distribution (origin path `/sidedock`), at `sidedock.vootlachaitanya.com` |
 | `resume/resume.tex`        | Source of the resume. Self-contained LaTeX; `npm run resume` needs Tectonic, or use Overleaf |
 | `legacy/`                  | The 2022 version of the site, kept for reference. Not built or deployed.               |
 

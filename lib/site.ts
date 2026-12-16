@@ -162,8 +162,8 @@ export const agents = {
 
 export const projects = {
   eyebrow: "Projects",
-  heading: "One at work, three after hours.",
-  lede: "Cue is what I build at Faeth, and the largest thing here. The rest are evenings: TheMovieBrowser is the one I use every week, and the two newer ones were designed for agents from the start. In Kosh an agent can read my portfolio but never trade, and in Pramāṇa every edit it makes is a proposal that gets reviewed and logged before anything changes.",
+  heading: "One at work, four after hours.",
+  lede: "Cue is what I build at Faeth, and the largest thing here. The rest are evenings: TheMovieBrowser is the one I use every week, and the newer ones were designed for agents from the start. In Kosh an agent can read my portfolio but never trade, and in Pramāṇa every edit it makes is a proposal that gets reviewed and logged before anything changes. sidedock is the newest, an early beta: a kit that lets any app's signed-in users bring their own agent.",
   // Built at Faeth as part of the day job. Draft copy: keep it free of numbers,
   // dates and security specifics, and don't call it open source until it is.
   lead: {
@@ -244,6 +244,30 @@ export const projects = {
       stack: ["Next.js", "TypeScript", "PostgreSQL", "Drizzle", "MCP", "FSRS", "MapLibre"],
       link: { href: "https://pramana.vootlachaitanya.com", label: "pramana.vootlachaitanya.com", note: "open to read" },
       source: "https://github.com/ChaitanyaVootla/pramana" as string | null,
+    },
+    {
+      name: "sidedock",
+      tagline: "Let your users bring their own AI agent into your app",
+      // The landing page, captured in its dark theme. The page itself is copied
+      // into public/sidedock/ by scripts/sync-sidedock.mjs.
+      shot: {
+        src: "/images/shots/sidedock",
+        alt: "sidedock landing page: the headline “Let your users bring their own AI agent into your app.” beside a prompt to paste into a coding agent, which asks it to use the sidedock skill to add the feature to an app",
+        caption: "sidedock’s landing page",
+      },
+      status: "Early beta · source opens soon",
+      body: "A kit for web apps whose users already pay for an AI agent. The app exposes an MCP endpoint and a small session layer, and a dock in the page holds one conversation between the user, the app and the user’s own agent. Their subscription does the thinking, so the app pays for no model tokens. It ships as a package and an agent skill, so a coding agent does the install.",
+      capabilities: [
+        "One session shared by the user, the app and the user’s agent",
+        "Three ways for the agent to hear new messages, since MCP has no push",
+        "The user approves an agent before it joins, and can remove it",
+        "An agent skill installs it, and can add llms.txt and Markdown twins",
+      ],
+      stack: ["TypeScript", "MCP", "OAuth", "Next.js", "React", "PostgreSQL"],
+      link: { href: "https://sidedock.vootlachaitanya.com", label: "sidedock.vootlachaitanya.com", note: "landing page" },
+      // Not public yet. Set to the GitHub URL when the source opens, and fill in
+      // LINKS in scripts/sync-sidedock.mjs at the same time.
+      source: null as string | null,
     },
   ],
 } as const;

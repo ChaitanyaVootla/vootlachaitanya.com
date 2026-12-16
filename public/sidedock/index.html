@@ -1,0 +1,1333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sidedock: let your users bring their own AI agent into your app</title>
+<meta name="description" content="A TypeScript package and an agent skill under the MIT licence, in early beta. Your coding agent installs it. A dock in your app then shows the user, your app and the user's own AI agent in one conversation, and your app pays for no model tokens.">
+<link rel="canonical" href="https://sidedock.vootlachaitanya.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sidedock.vootlachaitanya.com/">
+<meta property="og:image" content="https://sidedock.vootlachaitanya.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="sidedock: let your users bring their own AI agent into your app">
+<meta property="og:description" content="A session layer above MCP, installed by your coding agent. The user's own AI subscription powers an assistant inside your app, so your app pays for no model tokens.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161a17'/%3E%3Ccircle cx='8.5' cy='16' r='3.6' fill='%2393b2ff'/%3E%3Ccircle cx='16' cy='16' r='3.6' fill='%23e3b15c'/%3E%3Ccircle cx='23.5' cy='16' r='3.6' fill='%235ccfb0'/%3E%3C/svg%3E">
+<script>
+  // The product name lives here, once, for every script on this page.
+  const PRODUCT = 'sidedock';
+  try {
+    const saved = localStorage.getItem(PRODUCT + '-theme');
+    if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+  } catch (e) { /* storage blocked: follow the system setting */ }
+</script>
+<style>
+/* ==========================================================================
+   Tokens. Three author colours carry meaning everywhere on the page:
+   user (blue), app (ochre), agent (green). They match the event authors
+   in the session log.
+   ========================================================================== */
+:root {
+  color-scheme: light;
+  --paper: #eceee9;
+  --raise: #f8f9f6;
+  --sink: #e1e5df;
+  --ink: #161a17;
+  --ink-2: #444c46;
+  --line: #c3cac2;
+  --line-strong: #8b948c;
+  --user: #1d4fb3;
+  --app: #7d4b00;
+  --agent: #0b6650;
+  --on-ink: #f8f9f6;
+  --on-ink-2: #b9c2ba;
+  --focus: #1d4fb3;
+
+  /* The dock replica uses the real dock.css defaults. */
+  --dk-bg: #ffffff;
+  --dk-fg: #1d2127;
+  --dk-muted: #5b6370;
+  --dk-accent: #2f5bd3;
+  --dk-border: #d9dde3;
+  --dk-ok: #1f9d55;
+
+  /* The notes app in the illustration: a product, not a wireframe. */
+  --nt-bg: #fbfaf7;
+  --nt-side: #f1efe9;
+  --nt-fg: #23211d;
+  --nt-muted: #67625a;
+  --nt-line: #e2ded5;
+  --nt-brand: #8a5a12;
+  --nt-mark: #f6dd8f;
+
+  --serif: "Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text", "Palatino Linotype", Cambria, Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --gutter: clamp(1rem, 4.5vw, 3rem);
+  --measure: 40rem;
+  --wide: 78rem;
+  --gap: clamp(4rem, 9vw, 7rem);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #111412;
+  --raise: #191d1a;
+  --sink: #0b0d0c;
+  --ink: #e5e9e3;
+  --ink-2: #a8b1a9;
+  --line: #2f3631;
+  --line-strong: #56605a;
+  --user: #93b2ff;
+  --app: #e3b15c;
+  --agent: #5ccfb0;
+  --on-ink: #111412;
+  --on-ink-2: #4a524c;
+  --focus: #93b2ff;
+  --dk-bg: #17191d;
+  --dk-fg: #e8eaee;
+  --dk-muted: #a0a7b2;
+  --dk-accent: #8fb0ff;
+  --dk-border: #343840;
+  --dk-ok: #4ade80;
+  --nt-bg: #1c1b19;
+  --nt-side: #242320;
+  --nt-fg: #ebe7df;
+  --nt-muted: #aaa398;
+  --nt-line: #36342f;
+  --nt-brand: #e3b15c;
+  --nt-mark: #6b5317;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #111412;
+    --raise: #191d1a;
+    --sink: #0b0d0c;
+    --ink: #e5e9e3;
+    --ink-2: #a8b1a9;
+    --line: #2f3631;
+    --line-strong: #56605a;
+    --user: #93b2ff;
+    --app: #e3b15c;
+    --agent: #5ccfb0;
+    --on-ink: #111412;
+    --on-ink-2: #4a524c;
+    --focus: #93b2ff;
+    --dk-bg: #17191d;
+    --dk-fg: #e8eaee;
+    --dk-muted: #a0a7b2;
+    --dk-accent: #8fb0ff;
+    --dk-border: #343840;
+    --dk-ok: #4ade80;
+    --nt-bg: #1c1b19;
+    --nt-side: #242320;
+    --nt-fg: #ebe7df;
+    --nt-muted: #aaa398;
+    --nt-line: #36342f;
+    --nt-brand: #e3b15c;
+    --nt-mark: #6b5317;
+  }
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: 1rem; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.6 var(--sans);
+  font-kerning: normal;
+}
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 2px; }
+code, kbd { font-family: var(--mono); font-size: 0.875em; }
+code { background: var(--sink); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(1.75rem, 3.6vw, 2.5rem); letter-spacing: -0.01em; }
+h3 { font-size: 1.25rem; }
+p { margin: 0; }
+p + p { margin-top: 0.9em; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip {
+  position: absolute; left: 1rem; top: -4rem; z-index: 10;
+  background: var(--ink); color: var(--on-ink); padding: 0.5rem 0.9rem; border-radius: 6px;
+}
+.skip:focus { top: 1rem; }
+
+.wrap { width: 100%; max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
+.prose { max-width: var(--measure); }
+
+/* ---------- Top bar ---------- */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+.mark { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; font-family: var(--serif); font-weight: 700; font-size: 1.25rem; letter-spacing: -0.01em; }
+.mark svg { flex: none; }
+.top nav ul { display: flex; gap: 1.3rem; list-style: none; margin: 0; padding: 0; }
+.top nav a { text-decoration: none; color: var(--ink-2); font-size: 0.95rem; }
+.top nav a:hover { color: var(--ink); text-decoration: underline; }
+.top-right { display: flex; align-items: center; gap: 1.4rem; }
+.theme {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  font: inherit; font-size: 0.9rem; color: var(--ink-2);
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+  padding: 0.3rem 0.75rem; cursor: pointer;
+}
+.theme:hover { color: var(--ink); border-color: var(--line-strong); }
+@media (max-width: 860px) { .top nav { display: none; } }
+
+/* ---------- Hero: the outcome on the left, the prompt on the right ---------- */
+.hero {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 2.5rem clamp(2rem, 5vw, 4.5rem);
+  align-items: end;
+  padding-top: clamp(2.25rem, 6vw, 5rem); padding-bottom: clamp(2.5rem, 5vw, 3.75rem);
+}
+.chip {
+  display: inline-block; font-size: 0.875rem; color: var(--ink-2);
+  border: 1px solid var(--line-strong); border-radius: 999px; padding: 0.2rem 0.75rem; margin-bottom: 1.5rem;
+}
+.hero h1 {
+  font-size: clamp(2.35rem, 5.6vw, 4.6rem);
+  letter-spacing: -0.022em;
+  line-height: 1.02;
+  max-width: 14ch;
+}
+.lead { margin-top: 1.4rem; max-width: 34rem; font-size: clamp(1.075rem, 1.5vw, 1.2rem); line-height: 1.55; color: var(--ink-2); }
+.lead strong { color: var(--ink); font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.8rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  font: 600 1rem/1 var(--sans); text-decoration: none;
+  padding: 0.85rem 1.2rem; border-radius: 8px; border: 1px solid var(--ink);
+}
+.btn-primary { background: var(--ink); color: var(--on-ink); }
+.btn-primary:hover { background: transparent; color: var(--ink); }
+.btn-plain { color: var(--ink); }
+.btn-plain:hover { background: var(--sink); }
+.btn-off { color: var(--ink-2); border: 1px dashed var(--line-strong); cursor: default; }
+.later { color: var(--ink-2); font-size: 0.9em; }
+.small-print { margin-top: 1.25rem; font-size: 0.9rem; color: var(--ink-2); max-width: 34rem; }
+
+.kicker { font-family: var(--serif); font-size: clamp(1.3rem, 2.2vw, 1.6rem); line-height: 1.25; font-weight: 600; margin-bottom: 1rem; max-width: 24ch; }
+.prompt { background: var(--ink); color: var(--on-ink); border-radius: 12px; overflow: hidden; }
+.prompt-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 0.6rem 0.65rem 0.6rem 1.1rem; border-bottom: 1px solid color-mix(in srgb, var(--on-ink) 16%, transparent);
+  font-size: 0.85rem; color: var(--on-ink-2);
+}
+.prompt-text {
+  padding: 1.15rem 1.2rem 1.35rem; font: 1rem/1.65 var(--mono);
+}
+.prompt-text::after { content: ""; display: inline-block; width: 0.55em; height: 1.15em; margin-left: 0.2em; vertical-align: -0.2em; background: currentColor; opacity: 0.55; }
+.copy {
+  font: 600 0.85rem/1 var(--sans); color: var(--ink); background: var(--on-ink);
+  border: 1px solid var(--on-ink); border-radius: 6px; padding: 0.5rem 0.75rem; cursor: pointer; white-space: nowrap;
+}
+.copy:hover { background: transparent; color: var(--on-ink); }
+.copy:focus-visible { outline-color: var(--on-ink); }
+.prompt-notes { margin-top: 1rem; font-size: 0.92rem; color: var(--ink-2); }
+.prompt-notes p + p { margin-top: 0.55rem; }
+@media (max-width: 1000px) {
+  .hero { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .hero h1 { max-width: 15ch; }
+}
+
+/* ==========================================================================
+   The illustration. Every pane has a height that does not depend on the
+   step, so the caption under the stage never moves.
+   ========================================================================== */
+.demo { margin: 0; }
+.stage {
+  --bar: 2.5rem;
+  --stage-h: 35rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5rem minmax(16rem, 21rem);
+  gap: 0.75rem;
+}
+.win {
+  height: var(--stage-h);
+  background: var(--raise); border: 1px solid var(--line-strong); border-radius: 10px;
+  overflow: hidden; min-width: 0; display: flex; flex-direction: column;
+}
+.win-bar {
+  flex: none; height: var(--bar);
+  display: flex; align-items: center; gap: 0.75rem; padding: 0 0.8rem;
+  border-bottom: 1px solid var(--line); font-size: 0.8rem; color: var(--ink-2); background: var(--sink);
+}
+.win-who { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.lights { display: inline-flex; gap: 5px; flex: none; }
+.lights i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); opacity: 0.6; }
+.addr {
+  flex: 1; min-width: 0; font-family: var(--mono); font-size: 0.78rem;
+  background: var(--raise); border: 1px solid var(--line); border-radius: 5px; padding: 0.15rem 0.5rem;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.addr-host { color: var(--ink-2); }
+#addr { color: var(--ink); }
+.app-body {
+  flex: none; height: calc(var(--stage-h) - var(--bar) - 2px);
+  display: grid; grid-template-columns: minmax(0, 1fr) 19rem; grid-template-rows: minmax(0, 1fr);
+}
+
+/* The notes app */
+.notes { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--nt-bg); color: var(--nt-fg); font: 14px/1.5 var(--sans); overflow: hidden; }
+.nt-bar { flex: none; height: 3rem; display: flex; align-items: center; gap: 0.75rem; padding: 0 1rem; border-bottom: 1px solid var(--nt-line); }
+.nt-logo { display: inline-flex; align-items: center; gap: 0.45rem; font: 700 15px/1 var(--serif); color: var(--nt-fg); white-space: nowrap; }
+.nt-search { flex: 1; min-width: 0; max-width: 16rem; margin-left: auto; padding: 0.3rem 0.65rem; border-radius: 7px; background: var(--nt-side); color: var(--nt-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nt-avatar { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; background: var(--nt-brand); color: var(--nt-bg); font: 700 12px/1 var(--sans); }
+.nt-main { flex: 1 1 0; min-height: 0; position: relative; overflow: hidden; }
+.nt-view { position: absolute; inset: 0; padding: 1rem 1.15rem; overflow: hidden; }
+.nt-h { display: flex; align-items: center; gap: 0.5rem; font: 600 13px/1.3 var(--sans); color: var(--nt-muted); margin-bottom: 0.4rem; }
+.nt-count { font-size: 11px; padding: 0.05rem 0.4rem; border-radius: 999px; background: var(--nt-side); }
+.nt-list { list-style: none; margin: 0; padding: 0; }
+.nt-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.75rem; padding: 0.6rem 0.5rem; margin: 0 -0.5rem; border-bottom: 1px solid var(--nt-line); border-radius: 6px; }
+.nt-list b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nt-list time { font-size: 12px; color: var(--nt-muted); white-space: nowrap; }
+.nt-list span { grid-column: 1 / -1; color: var(--nt-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nt-crumb { font-size: 12.5px; color: var(--nt-muted); }
+.nt-title { font: 700 1.55rem/1.15 var(--serif); margin: 0.45rem 0 0.25rem; }
+.nt-meta { font-size: 12.5px; color: var(--nt-muted); margin-bottom: 0.9rem; }
+.nt-body p + p { margin-top: 0.55rem; }
+.nt-body mark {
+  color: inherit; padding: 0.05em 0.2em; margin: 0 -0.2em; border-radius: 3px;
+  background: linear-gradient(var(--nt-mark), var(--nt-mark)) no-repeat 0 0 / 100% 100%;
+}
+.nt-check { list-style: none; margin: 0.7rem 0 0; padding: 0; }
+.nt-check li { display: flex; gap: 0.5rem; align-items: baseline; }
+.nt-check li::before { content: ""; flex: none; width: 0.8rem; height: 0.8rem; border: 1.5px solid var(--nt-muted); border-radius: 3px; transform: translateY(0.1rem); }
+.nt-check li.done { color: var(--nt-muted); text-decoration: line-through; }
+.nt-check li.done::before { background: var(--nt-muted); }
+
+/* Dock replica: markup and values follow templates/dock (AgentDock, dock.css). */
+.dk {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: hidden;
+  margin: 10px; padding: 16px;
+  color: var(--dk-fg); background: var(--dk-bg);
+  border: 1px solid var(--dk-border); border-radius: 8px;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.dk > * { flex: none; }
+.dk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.dk-title { font: 600 15px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; }
+.dk-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1px solid var(--dk-border); border-radius: 999px; font-size: 13px; }
+.dk-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dk-ok); }
+.dk-btn { display: inline-block; padding: 6px 12px; border: 1px solid var(--dk-border); border-radius: 8px; color: var(--dk-fg); white-space: nowrap; transition: transform 120ms ease, filter 120ms ease; }
+.dk-primary { color: var(--dk-bg); background: var(--dk-accent); border-color: var(--dk-accent); }
+.dk-btn.pressed { transform: scale(0.94); filter: brightness(0.88); }
+.dk-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--dk-border); border-radius: 8px; }
+.dk-join { border-color: var(--dk-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dk-accent) 18%, transparent); }
+.dk-paste { display: flex; gap: 8px; align-items: flex-start; }
+.dk-paste code { flex: 1; min-width: 0; display: block; padding: 6px 8px; border: 1px solid var(--dk-border); border-radius: 8px; font: 12.5px/1.45 var(--mono); background: transparent; color: inherit; }
+.dk-note { color: var(--dk-muted); font-size: 13px; }
+.dk-status { font-style: italic; }
+.dk-log { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.dk-log > * { flex: none; }
+.dk-msg { max-width: 90%; padding: 8px 12px; border-radius: 8px; overflow-wrap: anywhere; }
+.dk-user { align-self: flex-end; color: var(--dk-bg); background: var(--dk-accent); }
+.dk-agent { align-self: flex-start; border: 1px solid var(--dk-border); }
+.dk-composer { display: flex; gap: 8px; align-items: flex-end; }
+.dk-input { flex: 1; min-width: 0; height: 3.6em; padding: 8px; border: 1px solid var(--dk-border); border-radius: 8px; color: var(--dk-muted); overflow: hidden; }
+.dk-input.typed { color: var(--dk-fg); }
+.dk-input.typed::after { content: ""; display: inline-block; width: 1px; height: 1.1em; vertical-align: -0.2em; background: var(--dk-fg); margin-left: 1px; }
+.dk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dk-start { flex: 1 1 0; display: flex; align-items: flex-start; }
+
+/* The server between them: its event log, and the wire events cross. */
+.rail { position: relative; height: var(--stage-h); min-width: 0; display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.4rem; }
+.rail-h { font-size: 0.8rem; line-height: 1.3; font-weight: 650; color: var(--ink); }
+.rail-h span { display: block; font-weight: 400; color: var(--ink-2); }
+.rail-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.ev {
+  flex: none; display: flex; flex-direction: column; min-width: 0;
+  padding: 0.3rem 0.45rem; border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 5px;
+  background: var(--raise); font: 0.72rem/1.3 var(--mono); color: var(--ink-2);
+}
+.ev b { color: var(--c); font-weight: 700; }
+.ev-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-sys { --c: var(--ink-2); }
+.ev-user { --c: var(--user); }
+.ev-agent { --c: var(--agent); }
+.wire { position: absolute; left: -0.75rem; right: -0.75rem; bottom: 6rem; height: 12px; }
+.wire::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; border-top: 2px dotted var(--line-strong); }
+.pulse { position: absolute; top: 0; left: 0; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; opacity: 0; background: var(--c, var(--ink)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c, var(--ink)) 25%, transparent); }
+
+/* The agent's side, drawn as a terminal. Always dark, in both schemes. */
+.term { background: #121513; border-color: #3a423c; color: #dfe5de; }
+.term .win-bar { background: #1b1f1c; border-color: #2c332e; color: #b6beb7; }
+.term .win-who { color: #eef2ec; }
+.term .win-bar span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-body {
+  flex: none; height: calc(var(--stage-h) - var(--bar) - 2px); overflow-y: auto;
+  padding: 0.9rem 1rem; font: 0.78rem/1.55 var(--mono);
+}
+.term-body p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-body p + p { margin-top: 0.35rem; }
+.t-you { color: #f2f5f0; }
+.t-you::before { content: "› "; color: #93b2ff; }
+.t-call { color: #5ccfb0; }
+.t-res { color: #a9b2aa; }
+.t-mon { color: #e3b15c; }
+.t-say { color: #dfe5de; }
+.t-note { color: #a9b2aa; font-style: italic; }
+.t-idle { color: #a9b2aa; }
+
+/* A pointer that presses the user's buttons during playback. */
+.cursor { position: absolute; left: 0; top: 0; z-index: 3; width: 22px; height: 22px; pointer-events: none; opacity: 0; transition: transform 650ms cubic-bezier(0.3, 0.7, 0.2, 1), opacity 200ms; }
+.cursor svg { display: block; transition: transform 120ms ease; transform-origin: 4px 3px; }
+.cursor.on { opacity: 1; }
+.cursor.press svg { transform: scale(0.82); }
+
+.demo-foot {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem 2rem; align-items: start;
+  margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line);
+}
+.demo-caption { font-size: 1.0625rem; max-width: 46rem; min-height: 4.8em; }
+.demo-count { display: block; font-size: 0.85rem; color: var(--ink-2); margin-bottom: 0.15rem; }
+.demo-controls { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.ctl {
+  font: 500 0.9rem/1 var(--sans); color: var(--ink); background: var(--raise);
+  border: 1px solid var(--line-strong); border-radius: 6px; padding: 0.55rem 0.8rem; cursor: pointer;
+}
+.ctl:hover:not(:disabled) { border-color: var(--ink); }
+.ctl:disabled { opacity: 0.45; cursor: default; }
+.demo-note { grid-column: 1 / -1; font-size: 0.85rem; color: var(--ink-2); max-width: 54rem; }
+
+/* Motion: only during playback, and never with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .enter { animation: rise 380ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+  .dk-user.enter { animation-name: from-right; }
+  .dk-agent.enter, .dk-status.enter { animation-name: from-left; }
+  @keyframes from-right { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+  @keyframes from-left { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+  .ev.enter { animation: ev-in 700ms ease-out both; }
+  @keyframes ev-in {
+    0% { opacity: 0; transform: scale(0.9); background: color-mix(in srgb, var(--c) 30%, var(--raise)); }
+    35% { opacity: 1; transform: none; }
+    100% { background: var(--raise); }
+  }
+  .nt-note.enter { animation: page-in 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  @keyframes page-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  .nt-note.enter mark { animation: sweep 700ms 520ms ease-out both; }
+  @keyframes sweep { from { background-size: 0% 100%; } to { background-size: 100% 100%; } }
+  .dk-join.enter { animation: join-in 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  @keyframes join-in { 0% { opacity: 0; transform: translateY(-6px) scale(0.98); } 100% { opacity: 1; transform: none; } }
+
+  .pulse.go { animation: 700ms ease-in-out both; }
+  .pulse.to-agent { animation-name: to-agent; }
+  .pulse.to-app { animation-name: to-app; }
+  .pulse.agent-trip { animation-name: agent-trip; animation-duration: 900ms; }
+  .pulse.app-trip { animation-name: app-trip; animation-duration: 900ms; }
+  @keyframes to-agent { 0% { left: 0; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { left: 100%; opacity: 0; } }
+  @keyframes to-app { 0% { left: 100%; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { left: 0; opacity: 0; } }
+  @keyframes agent-trip { 0% { left: 100%; opacity: 0; } 10% { opacity: 1; } 50% { left: 50%; background: var(--agent); } 55% { background: var(--app); } 90% { opacity: 1; } 100% { left: 100%; opacity: 0; background: var(--app); } }
+  @keyframes app-trip { 0% { left: 0; opacity: 0; } 10% { opacity: 1; } 50% { left: 50%; background: var(--user); } 55% { background: var(--app); } 90% { opacity: 1; } 100% { left: 0; opacity: 0; background: var(--app); } }
+}
+
+/* Stacked: app window, then the server strip, then the terminal. */
+@media (max-width: 1100px) {
+  .stage { grid-template-columns: minmax(0, 1fr); --app-h: 35rem; --term-h: 17rem; }
+  .app-win { height: var(--app-h); }
+  .app-win .app-body { height: calc(var(--app-h) - var(--bar) - 2px); }
+  .term { height: var(--term-h); }
+  .term .term-body { height: calc(var(--term-h) - var(--bar) - 2px); }
+  .rail { height: 3.25rem; flex-direction: row; align-items: center; gap: 0.75rem; padding: 0 2.25rem 0 0; }
+  .rail-h { flex: none; }
+  .rail-log { flex: 1 1 0; flex-direction: row; justify-content: flex-end; overflow: hidden; }
+  .ev { flex-direction: row; gap: 0.4rem; white-space: nowrap; }
+  .wire { left: auto; right: 0.75rem; bottom: -0.75rem; top: -0.75rem; width: 12px; height: auto; }
+  .wire::before { left: 5px; right: auto; top: 0; bottom: 0; border-top: 0; border-left: 2px dotted var(--line-strong); }
+  .pulse { margin-left: 0; margin-top: -6px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .pulse.to-agent { animation-name: v-to-agent; }
+    .pulse.to-app { animation-name: v-to-app; }
+    .pulse.agent-trip { animation-name: v-agent-trip; }
+    .pulse.app-trip { animation-name: v-app-trip; }
+    @keyframes v-to-agent { 0% { top: 0; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+    @keyframes v-to-app { 0% { top: 100%; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { top: 0; opacity: 0; } }
+    @keyframes v-agent-trip { 0% { top: 100%; opacity: 0; } 10% { opacity: 1; } 50% { top: 50%; background: var(--agent); } 55% { background: var(--app); } 90% { opacity: 1; } 100% { top: 100%; opacity: 0; background: var(--app); } }
+    @keyframes v-app-trip { 0% { top: 0; opacity: 0; } 10% { opacity: 1; } 50% { top: 50%; background: var(--user); } 55% { background: var(--app); } 90% { opacity: 1; } 100% { top: 0; opacity: 0; background: var(--app); } }
+  }
+}
+/* Narrow: the notes app above the dock, each with a fixed height. */
+@media (max-width: 680px) {
+  .stage { --notes-h: 12.5rem; --dock-h: 32rem; --app-h: calc(var(--bar) + 2px + var(--notes-h) + var(--dock-h)); }
+  .app-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--notes-h) var(--dock-h); }
+  .nt-search { display: none; }
+  .nt-view { padding: 0.75rem 0.9rem; }
+  .nt-list li { padding: 0.45rem 0.5rem; }
+  .nt-title { font-size: 1.3rem; }
+  .ev-type { display: none; }
+  .rail-h span { display: none; }
+  .demo-foot { grid-template-columns: minmax(0, 1fr); }
+  /* Controls above the caption, so a longer caption cannot push them. */
+  .demo-controls { order: -1; }
+}
+
+/* ---------- Sections ---------- */
+.section { padding-top: var(--gap); }
+.section > .wrap > h2 { margin-bottom: 1.25rem; max-width: 26ch; }
+.intro { color: var(--ink-2); max-width: var(--measure); font-size: 1.125rem; }
+
+/* Agent-ready: three layers of one site */
+.layers { list-style: none; margin: 2.25rem 0 0; padding: 0; max-width: 66rem; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--raise); }
+.layer { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 14.5rem; gap: 0.75rem 1.5rem; padding: 1.5rem 1.5rem 1.6rem; }
+.layer + .layer { border-top: 1px solid var(--line); }
+.layer svg { display: block; margin-top: 0.2rem; }
+.layer h3 { font-size: 1.3rem; }
+.layer .for { margin-top: 0.25rem; font-size: 0.9rem; color: var(--ink-2); }
+.layer .what { margin-top: 0.7rem; max-width: var(--measure); }
+.layer .caveat { margin-top: 0.6rem; font-size: 0.92rem; color: var(--ink-2); max-width: var(--measure); }
+.tags { display: flex; flex-direction: column; gap: 0.45rem; align-items: flex-start; }
+.tag { display: inline-block; font-size: 0.84rem; line-height: 1.35; padding: 0.3rem 0.65rem; border-radius: 6px; }
+.tag-pkg { background: var(--ink); color: var(--on-ink); }
+.tag-skill { border: 1.5px dashed var(--line-strong); color: var(--ink); }
+.tag-none { color: var(--ink-2); padding-left: 0; }
+.tag code { background: none; padding: 0; color: inherit; }
+.ly-on { fill: var(--agent); }
+.ly-off { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.layers-key { margin-top: 1rem; font-size: 0.9rem; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; }
+@media (max-width: 760px) {
+  .layer { grid-template-columns: 2.25rem minmax(0, 1fr); }
+  .layer .tags { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
+}
+
+/* Why: three statements, one per row. */
+.why { margin: 2.25rem 0 0; border-top: 1px solid var(--line-strong); max-width: 60rem; }
+.why > div { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 0.5rem 2rem; padding: 1.35rem 0; border-bottom: 1px solid var(--line); }
+.why dt { font-family: var(--serif); font-weight: 600; font-size: 1.2rem; line-height: 1.3; }
+.why dd { margin: 0; max-width: var(--measure); }
+.why .ours dt { color: var(--agent); }
+.why .ours { border-bottom: 2px solid var(--agent); }
+@media (max-width: 680px) { .why > div { grid-template-columns: minmax(0, 1fr); } }
+
+/* How it works */
+.parties { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 2rem; margin: 2rem 0 0; max-width: 64rem; }
+.parties > div { border-top: 3px solid var(--c); padding-top: 0.8rem; }
+.parties dt { font-weight: 650; color: var(--ink); }
+.parties dd { margin: 0.3rem 0 0; color: var(--ink-2); font-size: 0.98rem; }
+.p-user { --c: var(--user); }
+.p-app { --c: var(--app); }
+.p-agent { --c: var(--agent); }
+@media (max-width: 760px) { .parties { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; } }
+
+.diagram { margin: 2.75rem 0 0; }
+.diagram svg { display: block; width: 100%; height: auto; }
+.diagram .narrow { display: none; max-width: 26rem; }
+@media (max-width: 760px) { .diagram .wide-svg { display: none; } .diagram .narrow { display: block; } }
+.diagram figcaption { margin-top: 0.75rem; font-size: 0.9rem; color: var(--ink-2); max-width: var(--measure); }
+.d-box { fill: var(--raise); stroke: var(--line-strong); stroke-width: 1.25; }
+.d-log { fill: var(--sink); stroke: var(--line); }
+.d-t { fill: var(--ink); font: 600 15px var(--sans); }
+.d-s { fill: var(--ink-2); font: 13px var(--sans); }
+.d-m { fill: var(--ink-2); font: 12px var(--mono); }
+.d-u { stroke: var(--user); fill: none; stroke-width: 2; }
+.d-a { stroke: var(--agent); fill: none; stroke-width: 2; }
+.d-p { stroke: var(--app); fill: none; stroke-width: 2; }
+.d-ut { fill: var(--user); font: 600 12.5px var(--sans); }
+.d-at { fill: var(--agent); font: 600 12.5px var(--sans); }
+.d-pt { fill: var(--app); font: 600 12.5px var(--sans); }
+.d-cell { fill: var(--raise); stroke: var(--line); }
+
+h3.sub { margin-top: 3.25rem; margin-bottom: 0.6rem; }
+.listen { width: 100%; max-width: 64rem; border-collapse: collapse; margin-top: 1.25rem; font-size: 0.98rem; }
+.listen th, .listen td { text-align: left; vertical-align: top; padding: 0.9rem 1.25rem 0.9rem 0; border-top: 1px solid var(--line); }
+.listen thead th { font-size: 0.875rem; font-weight: 600; color: var(--ink-2); border-top: 0; padding-top: 0; }
+.listen tbody th { font-weight: 650; width: 13rem; }
+.listen td:last-child { color: var(--ink-2); }
+@media (max-width: 760px) {
+  .listen thead { display: none; }
+  .listen, .listen tbody, .listen tr, .listen th, .listen td { display: block; width: auto; }
+  .listen tr { border-top: 1px solid var(--line); padding: 0.9rem 0; }
+  .listen th, .listen td { border: 0; padding: 0.15rem 0; }
+}
+
+/* Install: what the coding agent does, and what lands in the repo */
+.install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem clamp(2rem, 5vw, 4rem); margin-top: 2.25rem; max-width: 72rem; }
+.install h3 { font-family: var(--sans); font-size: 1.05rem; font-weight: 650; margin-bottom: 0.9rem; }
+.does { list-style: none; counter-reset: does; margin: 0; padding: 0; }
+.does li { counter-increment: does; position: relative; padding: 0.55rem 0 0.55rem 2.4rem; border-top: 1px solid var(--line); }
+.does li::before {
+  content: counter(does); position: absolute; left: 0; top: 0.6rem;
+  width: 1.55rem; height: 1.55rem; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px solid var(--agent); color: var(--agent); font: 650 0.8rem/1 var(--sans);
+}
+.files { margin: 0; border-top: 1px solid var(--line); }
+.files > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
+.files dt code { background: none; padding: 0; font-size: 0.85rem; font-weight: 600; color: var(--ink); }
+.files dd { margin: 0; font-size: 0.94rem; color: var(--ink-2); }
+.install-after { margin-top: 2rem; max-width: var(--measure); color: var(--ink-2); }
+.install-after p + p { margin-top: 0.6rem; }
+.install-after .more { color: var(--ink); font-weight: 600; }
+@media (max-width: 860px) { .install { grid-template-columns: minmax(0, 1fr); } }
+
+/* Security and status: plain lists of facts. */
+.facts { list-style: none; margin: 2rem 0 0; padding: 0; max-width: 52rem; }
+.facts li { padding: 0.95rem 0 0.95rem 1.6rem; border-top: 1px solid var(--line); position: relative; }
+.facts li::before { content: ""; position: absolute; left: 0; top: 1.55rem; width: 0.6rem; height: 2px; background: var(--ink); }
+.facts.open li::before { width: 0.55rem; height: 0.55rem; top: 1.38rem; border: 2px solid var(--app); background: transparent; border-radius: 50%; }
+
+/* Footer */
+.foot { margin-top: var(--gap); border-top: 1px solid var(--line-strong); padding-top: 2.5rem; padding-bottom: 3rem; }
+.foot-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 2rem; }
+.foot h2 { font-size: 1.5rem; margin-bottom: 0.75rem; }
+.foot ul { list-style: none; margin: 0; padding: 0; }
+.foot li + li { margin-top: 0.45rem; }
+.foot .small { font-size: 0.9rem; color: var(--ink-2); }
+.credit:empty { display: none; }
+@media (max-width: 680px) { .foot-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="mark" href="#top" aria-label="Top of page">
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--ink)"/><circle cx="8.5" cy="16" r="3.6" fill="var(--paper)"/><circle cx="16" cy="16" r="3.6" fill="var(--paper)" opacity=".7"/><circle cx="23.5" cy="16" r="3.6" fill="var(--paper)" opacity=".45"/></svg>
+    <span data-product>sidedock</span>
+  </a>
+  <div class="top-right">
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#layers">Agent-ready</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#security">Security</a></li>
+        <li><a href="#status">Status</a></li>
+      </ul>
+    </nav>
+    <button class="theme" type="button" id="theme" aria-label="Switch to dark theme">
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg>
+      <span id="theme-label">Dark</span>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="wrap hero" id="top" aria-labelledby="hero-title">
+    <div>
+      <p class="chip">Early beta. Not on npm yet.</p>
+      <h1 id="hero-title">Let your users bring their own AI agent into your app.</h1>
+      <p class="lead">A dock in your app holds one conversation between the user, your app and the user's own agent. <strong>Their AI subscription does the thinking, so your app pays for no model tokens.</strong> The same skill that installs it can make the rest of your site ready for agents.</p>
+      <div class="actions">
+        <span class="btn btn-off" data-link="repo" data-on="View on GitHub" data-on-class="btn btn-primary">Source opens soon</span>
+        <a class="btn btn-primary" href="#install" data-when-repo-class="btn btn-plain">What the skill does</a>
+      </div>
+      <p class="small-print">A TypeScript package and an agent skill, under the MIT licence. Designed for Claude Code, claude.ai, ChatGPT and Cursor.</p>
+    </div>
+
+    <div>
+      <p class="kicker">You do not install this by hand. Your coding agent does.</p>
+      <div class="prompt">
+        <div class="prompt-head">
+          <span>Paste into your coding agent</span>
+          <button class="copy" type="button" id="copy-prompt">Copy prompt</button>
+        </div>
+        <p class="prompt-text" id="prompt-text">Use the <span data-product>sidedock</span> skill to let this app's signed-in users bring their own AI agent into the app. Read the app first, then ask me what you cannot tell from the code. Start with read-only tools. If the site has public pages, also add llms.txt and Markdown twins of them.</p>
+      </div>
+      <p data-slot="install-time" hidden></p>
+      <div class="prompt-notes">
+        <p><span data-link-off="repo">The source is not public yet, so this is how it will work. </span>Add the skill first. In Claude Code the repository is a plugin marketplace: <code>/plugin marketplace add &lt;repository&gt;</code>, then <code>/plugin install <span data-product>sidedock</span>@<span data-product>sidedock</span></code>. Other coding agents can read <code>skills/<span data-product>sidedock</span>/SKILL.md</code> from <span data-link="repo">the repository</span>.</p>
+        <p>Not on npm yet: the skill needs a packed copy of the package, and stops to tell you if there is none.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="demo-title">
+    <h2 id="demo-title" class="sr-only">What your users see</h2>
+    <figure class="demo" id="demo">
+      <div class="stage" id="stage">
+        <div class="win app-win" aria-label="The app, with the dock">
+          <div class="win-bar">
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="addr"><span class="addr-host">notes.example</span><span id="addr">/</span></span>
+          </div>
+          <div class="app-body">
+            <div class="notes">
+              <div class="nt-bar">
+                <span class="nt-logo"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="1.5" width="13" height="15" rx="2.5" fill="none" stroke="var(--nt-brand)" stroke-width="1.6"/><path d="M5.5 6h7M5.5 9h7M5.5 12h4" stroke="var(--nt-brand)" stroke-width="1.6" stroke-linecap="round"/></svg>Notes</span>
+                <span class="nt-search">Search notes</span>
+                <span class="nt-avatar" aria-hidden="true">A</span>
+              </div>
+              <div class="nt-main">
+                <div class="nt-view" data-out="7" data-out-at="950">
+                  <p class="nt-h">All notes <span class="nt-count">4</span></p>
+                  <ul class="nt-list">
+                    <li><b>Launch plan</b><time>2 h ago</time><span>Launch date: 3 March. Beta invites go out a week before.</span></li>
+                    <li><b>Press list</b><time>3 days ago</time><span>Embargo until launch day, 24 February. Six outlets.</span></li>
+                    <li><b>Reading list</b><time>last week</time><span>Two books on pricing, one on writing.</span></li>
+                    <li><b>Kitchen shelves</b><time>last month</time><span>Measure the alcove before ordering.</span></li>
+                  </ul>
+                </div>
+                <div class="nt-view nt-note" data-in="7" data-at="950">
+                  <p class="nt-crumb">All notes / Launch plan</p>
+                  <h3 class="nt-title">Launch plan</h3>
+                  <p class="nt-meta">Edited 2 h ago</p>
+                  <div class="nt-body">
+                    <p><mark>Launch date: 3 March.</mark></p>
+                    <p>Beta invites go out a week before.</p>
+                    <ul class="nt-check">
+                      <li class="done">Book the venue</li>
+                      <li>Confirm the press list</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="dk" aria-label="The dock">
+              <div class="dk-head">
+                <p class="dk-title">Agent</p>
+                <span class="dk-pill" data-in="3" data-at="1100"><span class="dk-dot"></span><span>Claude Code</span></span>
+              </div>
+
+              <div class="dk-start" data-out="1" data-out-at="1000">
+                <span class="dk-btn dk-primary" id="fx-start">Start a session</span>
+              </div>
+
+              <div class="dk-box dk-join" data-in="2" data-at="2000" data-out="3" data-out-at="1000">
+                <p><strong>Claude Code</strong> asks to join this session.</p>
+                <div class="dk-actions"><span class="dk-btn dk-primary" id="fx-allow">Allow</span><span class="dk-btn">Deny</span></div>
+              </div>
+
+              <div class="dk-box" data-in="1" data-at="1100" data-out="2" data-out-at="2000">
+                <p>Paste this line into your agent to bring it in:</p>
+                <div class="dk-paste"><code>Join my Notes session sd_7KQ2M9XH4D (notes MCP)</code><span class="dk-btn" id="fx-copy">Copy</span></div>
+              </div>
+
+              <div class="dk-log" id="dk-log" data-in="1" data-at="1100">
+                <p class="dk-note" data-out="2" data-out-at="2000">No messages yet.</p>
+                <p class="dk-note" data-in="2" data-at="2000">Claude Code wants to join.</p>
+                <p class="dk-note" data-in="3" data-at="1100">Claude Code joined.</p>
+                <div class="dk-msg dk-user" data-in="4" data-at="2500">Which notes mention the launch date?</div>
+                <div class="dk-msg dk-agent" data-in="6" data-at="850">Two do. <strong>Launch plan</strong> says 3 March. <strong>Press list</strong> still says 24 February, so one of them is out of date.</div>
+                <p class="dk-note" data-in="7" data-at="850">Opened note</p>
+                <p class="dk-note dk-status" data-in="5" data-at="750" data-out="6" data-out-at="850">Reading your notes…</p>
+              </div>
+
+              <div class="dk-composer" data-in="1" data-at="1100">
+                <span class="dk-input" id="fx-compose">Message your agent</span>
+                <span class="dk-btn dk-primary" id="fx-send">Send</span>
+              </div>
+              <div class="dk-actions" data-in="1" data-at="1100">
+                <span class="dk-btn" data-in="3" data-at="1100">Disconnect agent</span>
+                <span class="dk-btn">End session</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rail" aria-label="Your app's server: the session's event log">
+          <p class="rail-h">Your server<span>event log</span></p>
+          <ol class="rail-log">
+            <li class="ev ev-sys" data-in="2" data-at="1900"><b>#1</b><span class="ev-type">join_requested</span></li>
+            <li class="ev ev-sys" data-in="3" data-at="1100"><b>#2</b><span class="ev-type">agent_joined</span></li>
+            <li class="ev ev-user" data-in="4" data-at="2900"><b>#3</b><span class="ev-type">user_message</span></li>
+            <li class="ev ev-agent" data-in="5" data-at="700"><b>#4</b><span class="ev-type">agent_status</span></li>
+            <li class="ev ev-agent" data-in="6" data-at="800"><b>#5</b><span class="ev-type">agent_message</span></li>
+            <li class="ev ev-agent" data-in="7" data-at="800"><b>#6</b><span class="ev-type">view</span></li>
+          </ol>
+          <div class="wire" aria-hidden="true"><span class="pulse" id="pulse"></span></div>
+        </div>
+
+        <div class="win term" aria-label="The user's agent">
+          <div class="win-bar"><span class="win-who">The user's agent</span><span>Claude Code, for example</span></div>
+          <div class="term-body" id="term">
+            <p class="t-idle" data-out="2">Waiting for the user.</p>
+            <p class="t-you" data-in="2" data-type>Join my Notes session sd_7KQ2M9XH4D (notes MCP)</p>
+            <p class="t-call" data-in="2" data-at="1200">join_session { session: "sd_7KQ2M9XH4D" }</p>
+            <p class="t-res" data-in="2" data-at="2300">  state: "pending_approval"</p>
+            <p class="t-say" data-in="2" data-at="2600">Notes asks you to approve me first. Press Allow in the dock.</p>
+            <p class="t-call" data-in="2" data-at="3000">join_session { session: "sd_7KQ2M9XH4D", waitSec: 40 }</p>
+            <p class="t-res" data-in="3" data-at="1500">  state: "attached", listen: { monitorCommand: "K='lk_…'; while :; do …" }</p>
+            <p class="t-note" data-in="3" data-at="1900"># monitor runs in the background: no model turns while it waits</p>
+            <p class="t-mon" data-in="4" data-at="3200">sidedock sd_7KQ2M9XH4D #3 user: Which notes mention the launch date?</p>
+            <p class="t-call" data-in="4" data-at="3600">get_events { session: "sd_7KQ2M9XH4D", afterSeq: 2 }</p>
+            <p class="t-call" data-in="5">post_message { session: "sd_7KQ2M9XH4D", kind: "status", text: "Reading your notes…" }</p>
+            <p class="t-call" data-in="5" data-at="1300">list_notes {}</p>
+            <p class="t-call" data-in="5" data-at="2100">get_note { id: "n_launch" }</p>
+            <p class="t-call" data-in="5" data-at="2900">get_note { id: "n_press" }</p>
+            <p class="t-call" data-in="6">post_message { session: "sd_7KQ2M9XH4D", kind: "message", text: "Two do. **Launch plan** says 3 March…" }</p>
+            <p class="t-res" data-in="6" data-at="1300">  unread: 0</p>
+            <p class="t-call" data-in="7">open_view { session: "sd_7KQ2M9XH4D", view: "note", params: { id: "n_launch" } }</p>
+            <p class="t-res" data-in="7" data-at="1400">  url: "https://notes.example/notes/n_launch?sd=sd_7KQ2M9XH4D"</p>
+          </div>
+        </div>
+
+        <div class="cursor" id="cursor" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M4 3l13 8.2-5.6 1.2 3.2 6.1-2.6 1.3-3.2-6.1L4.7 17.5z" fill="#ffffff" stroke="#161a17" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+      </div>
+
+      <figcaption class="demo-foot">
+        <p class="demo-caption" aria-live="polite"><span class="demo-count" id="demo-count">Step 7 of 7</span><span id="demo-text"></span></p>
+        <div class="demo-controls">
+          <button class="ctl" type="button" id="demo-prev">Previous</button>
+          <button class="ctl" type="button" id="demo-next">Next</button>
+          <button class="ctl" type="button" id="demo-replay">Replay</button>
+        </div>
+        <p class="demo-note">Illustration, not a recording. The notes, ids and names are made up; the tool calls and events are the real ones. This app sets <code>confirmJoin: 'always'</code>, so every new agent asks first. With the default, an agent that joins inside the 15-minute window the user opened attaches without the prompt.</p>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section class="section" id="layers" aria-labelledby="layers-title">
+    <div class="wrap">
+      <h2 id="layers-title">One skill, three layers of an agent-ready site</h2>
+      <p class="intro">The skill reads your app and sets up what fits it. Only the first layer is new code that the package ships. The other two are design and recipes the skill applies.</p>
+      <ol class="layers">
+        <li class="layer">
+          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect class="ly-on" x="2" y="3" width="26" height="6" rx="2"/><rect class="ly-off" x="2" y="12" width="26" height="6" rx="2"/><rect class="ly-off" x="2" y="21" width="26" height="6" rx="2"/></svg>
+          <div>
+            <h3>Signed-in users bring their own agent</h3>
+            <p class="for">For your users and the agents they already pay for.</p>
+            <p class="what">One session that the user, your app and the user's agent share: the nine session tools, the browser routes, the event log in your database, and the dock. This is the part that is new.</p>
+          </div>
+          <div class="tags"><span class="tag tag-pkg">Ships in the package</span><span class="tag tag-skill">The skill installs it</span></div>
+        </li>
+        <li class="layer">
+          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect class="ly-off" x="2" y="3" width="26" height="6" rx="2"/><rect class="ly-on" x="2" y="12" width="26" height="6" rx="2"/><rect class="ly-off" x="2" y="21" width="26" height="6" rx="2"/></svg>
+          <div>
+            <h3>Your app's actions, as MCP tools</h3>
+            <p class="for">For an agent acting for one signed-in user.</p>
+            <p class="what">Your own API offered as a few well-shaped tools: named for the action and the thing, one scope per area, read-only first, and a write only where your app confirms the change itself. Results return ids and short fields, so the agent reads what it needs.</p>
+          </div>
+          <div class="tags"><span class="tag tag-pkg"><code>defineTool</code> ships in the package and checks the shape</span><span class="tag tag-skill">The skill designs the tools</span></div>
+        </li>
+        <li class="layer">
+          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect class="ly-off" x="2" y="3" width="26" height="6" rx="2"/><rect class="ly-off" x="2" y="12" width="26" height="6" rx="2"/><rect class="ly-on" x="2" y="21" width="26" height="6" rx="2"/></svg>
+          <div>
+            <h3>Public pages any agent can read</h3>
+            <p class="for">For anyone's agent, with no sign-in and no user data.</p>
+            <p class="what"><code>llms.txt</code> lists your main pages in one Markdown file. A Markdown twin of each public page serves the same content without the navigation and scripts. A separate read-only MCP endpoint lets any agent search public content. All of it stays apart from sessions.</p>
+            <p class="caveat">No major agent host documents reading <code>llms.txt</code> on its own. These help when someone points their agent at your site. They are not a way to be found.</p>
+          </div>
+          <div class="tags"><span class="tag tag-skill">The skill sets it up, if your site has public pages or you ask</span><span class="tag tag-none">No runtime code in the package</span></div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="why-title">
+    <div class="wrap">
+      <h2 id="why-title">Why it exists</h2>
+      <dl class="why">
+        <div>
+          <dt>Your own chatbot</dt>
+          <dd>You pay for every token your users spend. You also build and run an agent: prompts, tools, memory, evaluation.</dd>
+        </div>
+        <div>
+          <dt>A bare MCP server</dt>
+          <dd>The user's agent gets your tools, but no shared place with the user inside your app. MCP has no way for a server to speak first, so your app cannot reach the agent.</dd>
+        </div>
+        <div class="ours">
+          <dt><span data-product>sidedock</span></dt>
+          <dd>The missing layer between them: one session that the user, your app and the user's agent share, and a way for the agent to hear what happens in it.</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="section" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <h2 id="how-title">How it works</h2>
+      <p class="intro">Three parties write to one event log, kept in your own database. Each reads it by sequence number.</p>
+      <dl class="parties">
+        <div class="p-user"><dt>The user</dt><dd>Signed in to your app. Talks in the dock, approves agents, ends the session.</dd></div>
+        <div class="p-app"><dt>Your app</dt><dd>Owns identity and data. Serves the MCP endpoint and the session routes, and can post events with <code>kit.emit</code>.</dd></div>
+        <div class="p-agent"><dt>The user's agent</dt><dd>Runs on the user's own subscription. Calls your tools with an OAuth token that acts for that one user.</dd></div>
+      </dl>
+
+      <figure class="diagram">
+        <svg class="wide-svg" viewBox="0 0 960 360" role="img" aria-labelledby="dg-w-t dg-w-d">
+          <title id="dg-w-t">How the three parties connect</title>
+          <desc id="dg-w-d">The browser dock talks to your app's session routes with the user's cookie and long-polls for every event. The agent calls your MCP endpoint with an OAuth token. The agent hears new events three ways: a background monitor on the listen route, the wait_for_events tool, and an unread count on its own tool results. All of it reads one event log in your database.</desc>
+          <defs>
+            <marker id="ah-u" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--user)"/></marker>
+            <marker id="ah-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--app)"/></marker>
+            <marker id="ah-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--agent)"/></marker>
+          </defs>
+          <rect class="d-box" x="10" y="90" width="200" height="150" rx="10"/>
+          <text class="d-t" x="30" y="122">User's browser</text>
+          <text class="d-s" x="30" y="146">the dock, on top of a</text>
+          <text class="d-s" x="30" y="164">headless session client</text>
+          <text class="d-m" x="30" y="212">sidedock/client</text>
+
+          <rect class="d-box" x="330" y="20" width="300" height="320" rx="10"/>
+          <text class="d-t" x="352" y="52">Your app server</text>
+          <text class="d-m" x="352" y="84">/api/sidedock/*</text>
+          <text class="d-s" x="352" y="102">browser routes, listen route</text>
+          <text class="d-m" x="352" y="134">/api/mcp</text>
+          <text class="d-s" x="352" y="152">nine session tools + your tools</text>
+          <rect class="d-log" x="352" y="180" width="256" height="136" rx="8"/>
+          <text class="d-t" x="368" y="206" style="font-size:13.5px">One event log per session</text>
+          <rect class="d-cell" x="368" y="222" width="52" height="30" rx="4"/><text class="d-m" x="378" y="242">#1</text>
+          <rect class="d-cell" x="426" y="222" width="52" height="30" rx="4"/><text class="d-m" x="436" y="242">#2</text>
+          <rect class="d-cell" x="484" y="222" width="52" height="30" rx="4" style="stroke:var(--user)"/><text class="d-m" x="494" y="242">#3</text>
+          <rect class="d-cell" x="542" y="222" width="52" height="30" rx="4" style="stroke:var(--agent)"/><text class="d-m" x="552" y="242">#4</text>
+          <text class="d-s" x="368" y="276">Store: Postgres or memory</text>
+          <text class="d-s" x="368" y="296">in your own database</text>
+
+          <rect class="d-box" x="750" y="90" width="200" height="150" rx="10"/>
+          <text class="d-t" x="770" y="122">User's agent</text>
+          <text class="d-s" x="770" y="146">on the user's own</text>
+          <text class="d-s" x="770" y="164">AI subscription</text>
+          <text class="d-m" x="770" y="212">OAuth token, one user</text>
+
+          <path class="d-u" d="M212 130 H328" marker-end="url(#ah-u)"/>
+          <text class="d-ut" x="222" y="120">messages, Allow</text>
+          <path class="d-p" d="M328 200 H212" marker-end="url(#ah-p)"/>
+          <text class="d-pt" x="222" y="222">long-poll: every event</text>
+
+          <path class="d-a" d="M748 110 H632" marker-end="url(#ah-a)"/>
+          <text class="d-at" x="644" y="100">MCP tool calls</text>
+          <path class="d-a" d="M632 160 H748" marker-end="url(#ah-a)" stroke-dasharray="6 4"/>
+          <text class="d-at" x="644" y="152">1 monitor line</text>
+          <path class="d-a" d="M632 200 H748" marker-end="url(#ah-a)" stroke-dasharray="6 4"/>
+          <text class="d-at" x="644" y="192">2 wait_for_events</text>
+          <path class="d-a" d="M632 240 H748" marker-end="url(#ah-a)" stroke-dasharray="6 4"/>
+          <text class="d-at" x="644" y="232">3 unread count</text>
+        </svg>
+
+        <svg class="narrow" viewBox="0 0 360 600" role="img" aria-labelledby="dg-n-t dg-n-d">
+          <title id="dg-n-t">How the three parties connect</title>
+          <desc id="dg-n-d">The browser dock talks to your app's session routes and long-polls for every event. The agent calls your MCP endpoint with an OAuth token and hears new events by a monitor line, wait_for_events, or an unread count. All of it reads one event log in your database.</desc>
+          <defs>
+            <marker id="bh-u" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--user)"/></marker>
+            <marker id="bh-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--app)"/></marker>
+            <marker id="bh-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--agent)"/></marker>
+          </defs>
+          <rect class="d-box" x="40" y="6" width="280" height="80" rx="10"/>
+          <text class="d-t" x="60" y="38">User's browser</text>
+          <text class="d-s" x="60" y="62">the dock and session client</text>
+          <path class="d-u" d="M120 90 V160" marker-end="url(#bh-u)"/>
+          <text class="d-ut" x="16" y="130">messages,</text>
+          <text class="d-ut" x="16" y="146">Allow</text>
+          <path class="d-p" d="M240 160 V90" marker-end="url(#bh-p)"/>
+          <text class="d-pt" x="250" y="122">every</text>
+          <text class="d-pt" x="250" y="138">event</text>
+          <rect class="d-box" x="40" y="164" width="280" height="220" rx="10"/>
+          <text class="d-t" x="60" y="196">Your app server</text>
+          <text class="d-m" x="60" y="224">/api/sidedock/*</text>
+          <text class="d-m" x="60" y="248">/api/mcp</text>
+          <rect class="d-log" x="60" y="266" width="240" height="98" rx="8"/>
+          <text class="d-s" x="76" y="290">One event log per session</text>
+          <rect class="d-cell" x="76" y="304" width="46" height="28" rx="4"/><text class="d-m" x="84" y="323">#1</text>
+          <rect class="d-cell" x="128" y="304" width="46" height="28" rx="4"/><text class="d-m" x="136" y="323">#2</text>
+          <rect class="d-cell" x="180" y="304" width="46" height="28" rx="4" style="stroke:var(--user)"/><text class="d-m" x="188" y="323">#3</text>
+          <rect class="d-cell" x="232" y="304" width="46" height="28" rx="4" style="stroke:var(--agent)"/><text class="d-m" x="240" y="323">#4</text>
+          <text class="d-s" x="76" y="352">in your own database</text>
+          <path class="d-a" d="M80 508 V388" marker-end="url(#bh-a)"/>
+          <text class="d-at" x="88" y="420">tool calls</text>
+          <path class="d-a" d="M200 388 V508" marker-end="url(#bh-a)" stroke-dasharray="6 4"/>
+          <text class="d-at" x="208" y="420">1 monitor line</text>
+          <text class="d-at" x="208" y="440">2 wait_for_events</text>
+          <text class="d-at" x="208" y="460">3 unread count</text>
+          <rect class="d-box" x="40" y="512" width="280" height="80" rx="10"/>
+          <text class="d-t" x="60" y="544">User's agent</text>
+          <text class="d-s" x="60" y="568">own subscription, OAuth token</text>
+        </svg>
+        <figcaption>The browser and the agent never talk to each other directly. Both go through your server, which checks who is asking on every call.</figcaption>
+      </figure>
+
+      <h3 class="sub">How the agent hears new messages</h3>
+      <p class="prose">MCP has no way for a server to speak first. The agent hears the user only through calls it makes. There are three ways to make that cheap, and the join result tells the agent which to use.</p>
+      <table class="listen">
+        <thead><tr><th scope="col">Way</th><th scope="col">Where it works</th><th scope="col">What waiting costs</th></tr></thead>
+        <tbody>
+          <tr>
+            <th scope="row">1. Background monitor</th>
+            <td>Clients that run a background command and wake the model on each output line. Claude Code is the one known case. <code>join_session</code> returns a <code>monitorCommand</code>: a <code>curl</code> loop on <code>/api/sidedock/listen</code> that prints one line per event.</td>
+            <td>No model turns while nothing happens. One turn per event.</td>
+          </tr>
+          <tr>
+            <th scope="row">2. <code>wait_for_events</code></th>
+            <td>Every client. A tool call that returns when an event arrives, or empty after up to about 40 seconds.</td>
+            <td>Each round is a tool call inside the agent's turn. After its reply the agent waits a few rounds (three by default), then stops until the user writes to it in its own window.</td>
+          </tr>
+          <tr>
+            <th scope="row">3. Unread count</th>
+            <td>Every <code>post_message</code> and <code>open_view</code> result carries <code>unread</code>.</td>
+            <td>Nothing extra. When it is above zero the agent calls <code>get_events</code>. It never wakes an idle agent.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <h2 id="install-title">What your coding agent does with the skill</h2>
+      <p class="intro">You paste one prompt. The skill tells the agent what to read, what to ask you and what to write, in this order.</p>
+      <div class="install">
+        <div>
+          <h3>The steps it follows</h3>
+          <ol class="does">
+            <li>Reads the app: framework, sign-in, database, any MCP endpoint, and the pages and data worth opening to an agent.</li>
+            <li>Asks you, once, only what the code does not answer: which actions an agent may take, how strict joining is, which agents your users have.</li>
+            <li>Picks a setup for your kind of app and writes the choice down before it changes any code.</li>
+            <li>Installs the package, mounts two routes and copies in the dock.</li>
+            <li>Wires auth: your own sign-in for users, OAuth tokens for agents.</li>
+            <li>Adds two to five read-only tools and the pages an agent may open. A write tool only if you ask for one.</li>
+            <li>Goes through the security checklist, then proves the loop with a scripted dev agent that replies to every message.</li>
+          </ol>
+        </div>
+        <div>
+          <h3>What lands in a Next.js repo</h3>
+          <dl class="files">
+            <div><dt><code>lib/sidedock.ts</code></dt><dd>The kit: store, the two auth functions, views and your tools.</dd></div>
+            <div><dt><code>app/api/mcp/route.ts</code></dt><dd>The MCP endpoint agents connect to.</dd></div>
+            <div><dt><code>app/api/sidedock/[...path]/route.ts</code></dt><dd>The dock's routes and the monitor's listen route.</dd></div>
+            <div><dt><code>components/sidedock/</code></dt><dd>The dock, copied from the package. Your code from then on.</dd></div>
+            <div><dt><code>components/DockMount.tsx</code></dt><dd>Puts the dock on signed-in pages. <code>dock.css</code> is imported once in the root layout.</dd></div>
+            <div><dt>Environment</dt><dd><code>APP_URL</code>, your auth secret, and <code>SIDEDOCK_DEV_TOKEN</code> for local development only.</dd></div>
+            <div><dt>Postgres</dt><dd>Two tables, <code>sidedock_sessions</code> and <code>sidedock_events</code>. Or a memory store for a first try.</dd></div>
+          </dl>
+        </div>
+      </div>
+      <div class="install-after">
+        <p>Next.js App Router is the supported path. Hono, Bun, Deno and Workers take the same fetch-style handlers. Express, Fastify, NestJS and the Pages Router have no adapter yet; the skill says so and stops.</p>
+        <p>The package has one runtime dependency, <code>jose</code>, and subpath entries for the server, the MCP endpoint, Next.js, the Postgres store, the browser client and React.</p>
+        <p><span data-link="docs" data-on="Read the docs for the code, every export and every option" data-on-class="more">The docs, with the code, every export and every option, are published when the source opens.</span></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="security" aria-labelledby="security-title">
+    <div class="wrap">
+      <h2 id="security-title">Security</h2>
+      <p class="intro">Identity and authorization stay with your app. The kit enforces what your two auth functions return.</p>
+      <ul class="facts">
+        <li>An agent joins only inside the 15-minute window the user opened, or after the user presses Allow. Taking a session over from another agent always asks. <code>confirmJoin: 'always'</code> makes every first join ask.</li>
+        <li>No tool runs without an authenticated agent. Every read and write checks that the session belongs to the token's user. Another user's session looks the same as one that does not exist.</li>
+        <li>Agent text never becomes HTML. The renderer builds a node tree, allows only <code>https:</code>, <code>mailto:</code> and same-origin links, and strips bidi controls.</li>
+        <li>Tokens are read from the <code>Authorization</code> header only. Every app tool declares a scope and <code>readOnly</code>, and a tool that writes must state that your app confirms the change.</li>
+        <li><code>open_view</code> opens only views you registered, with checked params, on a same-origin path. An audit hook gets one entry per tool call, with argument names but not their values.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="status" aria-labelledby="status-title">
+    <div class="wrap">
+      <h2 id="status-title">What v0.1 does not do yet</h2>
+      <p class="intro">This is an early beta. Here is what is missing or not verified.</p>
+      <ul class="facts open">
+        <li>Not published to npm. The API may change, including the package name.</li>
+        <li>The OAuth flow is verified in one process, not yet against a real Claude client.</li>
+        <li>Not yet tested behind a reverse proxy. Postgres behaviour is tested on PGlite only.</li>
+        <li>Every user signs in. Anonymous visitors get no session.</li>
+        <li>No approval prompt for write tools, no PowerShell monitor, and no MCP Apps.</li>
+        <li>No adapter for Express, Fastify or NestJS.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <div class="foot-grid">
+    <div>
+      <h2>Where to go next</h2>
+      <ul>
+        <li><span data-link="repo">The repository</span><span class="later" data-link-off="repo"> opens with the source</span></li>
+        <li><span data-link="docs">The docs</span><span class="later" data-link-off="docs"> open with the source</span></li>
+        <li><span data-link="example">The example app, next-notes</span><span class="later" data-link-off="example"> opens with the source</span></li>
+      </ul>
+    </div>
+    <div class="small">
+      <p><span data-product>sidedock</span> is under the MIT licence.</p>
+      <p>This page loads nothing from anywhere else: no fonts, no scripts, no tracking.</p>
+      <p class="credit">Built by <a href="https://vootlachaitanya.com/">Chaitanya Vootla</a>.</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---- Public links. A host script may rewrite the next line; an empty string means "not public yet". ----
+  var LINKS = {"repo":"","docs":"","example":""};
+
+  // ---- Product name ----
+  document.querySelectorAll('[data-product]').forEach(function (el) { el.textContent = PRODUCT; });
+
+  // ---- Links: the markup is the not-public state; upgrade each element whose URL is set ----
+  document.querySelectorAll('[data-link]').forEach(function (el) {
+    var key = el.getAttribute('data-link');
+    var url = LINKS[key];
+    if (!url) return;
+    var a = document.createElement('a');
+    a.className = el.getAttribute('data-on-class') || el.className;
+    a.href = url;
+    a.setAttribute('data-link', key);
+    if (el.hasAttribute('data-on')) a.textContent = el.getAttribute('data-on');
+    else while (el.firstChild) a.appendChild(el.firstChild);
+    el.parentNode.replaceChild(a, el);
+  });
+  document.querySelectorAll('[data-link-off]').forEach(function (el) {
+    if (LINKS[el.getAttribute('data-link-off')]) el.hidden = true;
+  });
+  if (LINKS.repo) {
+    document.querySelectorAll('[data-when-repo-class]').forEach(function (el) {
+      el.className = el.getAttribute('data-when-repo-class');
+    });
+  }
+
+  // ---- Theme toggle, remembered in localStorage ----
+  var root = document.documentElement;
+  var themeBtn = document.getElementById('theme');
+  var themeLabel = document.getElementById('theme-label');
+  var dark = window.matchMedia('(prefers-color-scheme: dark)');
+  function current() { return root.dataset.theme || (dark.matches ? 'dark' : 'light'); }
+  function paintToggle() {
+    var next = current() === 'dark' ? 'light' : 'dark';
+    themeLabel.textContent = next === 'dark' ? 'Dark' : 'Light';
+    themeBtn.setAttribute('aria-label', 'Switch to ' + next + ' theme');
+  }
+  themeBtn.addEventListener('click', function () {
+    var next = current() === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    try { localStorage.setItem(PRODUCT + '-theme', next); } catch (e) { /* not remembered */ }
+    paintToggle();
+  });
+  if (dark.addEventListener) dark.addEventListener('change', paintToggle);
+  paintToggle();
+
+  // ---- Copy the prompt ----
+  var copyBtn = document.getElementById('copy-prompt');
+  var promptText = document.getElementById('prompt-text');
+  copyBtn.addEventListener('click', function () {
+    var text = promptText.textContent.replace(/\s+/g, ' ').trim();
+    var done = function (ok) {
+      copyBtn.textContent = ok ? 'Copied' : 'Select and copy';
+      setTimeout(function () { copyBtn.textContent = 'Copy prompt'; }, 2000);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    } else {
+      var range = document.createRange();
+      range.selectNodeContents(promptText);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      done(ok);
+    }
+  });
+
+  // ---- The illustration ----
+  // Each element with data-in / data-out is shown from step data-in until step data-out.
+  // During playback it enters data-at ms into its step and leaves data-out-at ms into its step.
+  // Prev, Next with reduced motion, and the end of every step render a step's state at once.
+  var CAPTIONS = [
+    'A signed-in user presses Start a session. The dock shows one line to paste into their own agent.',
+    'The user pastes it into their agent, which calls join_session. This app asks before any agent joins, so the dock asks the user.',
+    'The user presses Allow. The agent’s waiting call returns, and it starts a background monitor that spends no model turns while it waits.',
+    'The user asks a question in the app. The monitor prints one line, and the agent reads the new event.',
+    'The agent posts a status line, then reads the notes through the app’s own tools.',
+    'The agent answers in the dock. The answer replaces the status line.',
+    'The agent opens the note it means. The app navigates there, and the line lands in view.'
+  ];
+  var TOTAL = CAPTIONS.length;
+  var DURATION = [0, 3000, 4000, 3000, 4500, 4000, 2600, 3200];
+  var HOLD = 1200;
+
+  var demo = document.getElementById('demo');
+  var stage = document.getElementById('stage');
+  var parts = Array.prototype.slice.call(demo.querySelectorAll('[data-in], [data-out]'));
+  var typed = Array.prototype.slice.call(demo.querySelectorAll('[data-type]'));
+  typed.forEach(function (el) { el.setAttribute('data-full', el.textContent); });
+  var addr = document.getElementById('addr');
+  var term = document.getElementById('term');
+  var log = document.getElementById('dk-log');
+  var pulse = document.getElementById('pulse');
+  var cursor = document.getElementById('cursor');
+  var compose = document.getElementById('fx-compose');
+  var count = document.getElementById('demo-count');
+  var text = document.getElementById('demo-text');
+  var prev = document.getElementById('demo-prev');
+  var next = document.getElementById('demo-next');
+  var replay = document.getElementById('demo-replay');
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var COMPOSE_EMPTY = compose.textContent;
+  var QUESTION = 'Which notes mention the launch date?';
+
+  var step = 0;
+  var timers = [];
+  var autoplay = false;
+
+  function num(el, name, fallback) {
+    var v = el.getAttribute(name);
+    return v === null ? fallback : Number(v);
+  }
+  function visibleAt(el, n) { return n >= num(el, 'data-in', 0) && n < num(el, 'data-out', 99); }
+  function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+  function scrollPanes() { term.scrollTop = term.scrollHeight; log.scrollTop = log.scrollHeight; }
+
+  function caption(n) {
+    count.textContent = 'Step ' + n + ' of ' + TOTAL;
+    text.textContent = CAPTIONS[n - 1];
+    prev.disabled = n <= 1;
+    next.disabled = n >= TOTAL;
+  }
+
+  // The state at the end of step n (n = 0 is before anything happens).
+  function render(n) {
+    parts.forEach(function (el) {
+      el.hidden = !visibleAt(el, n);
+      el.classList.remove('enter');
+    });
+    typed.forEach(function (el) { el.textContent = el.getAttribute('data-full'); });
+    demo.querySelectorAll('.pressed').forEach(function (el) { el.classList.remove('pressed'); });
+    compose.textContent = COMPOSE_EMPTY;
+    compose.classList.remove('typed');
+    pulse.className = 'pulse';
+    cursor.classList.remove('on', 'press');
+    addr.textContent = n >= 7 ? '/notes/n_launch' : '/';
+    scrollPanes();
+  }
+
+  function typeInto(el, full, ms) {
+    var per = Math.max(12, Math.floor(ms / full.length));
+    el.textContent = '';
+    for (var i = 1; i <= full.length; i++) {
+      (function (k) { later(k * per, function () { el.textContent = full.slice(0, k); scrollPanes(); }); })(i);
+    }
+  }
+
+  function send(kind, colour) {
+    pulse.className = 'pulse';
+    pulse.style.setProperty('--c', 'var(--' + colour + ')');
+    void pulse.offsetWidth;
+    pulse.className = 'pulse go ' + kind;
+  }
+
+  function pointAt(id) {
+    var target = document.getElementById(id);
+    if (!target || target.offsetParent === null) return;
+    var s = stage.getBoundingClientRect();
+    var r = target.getBoundingClientRect();
+    var x = r.left - s.left + Math.min(r.width * 0.55, r.width - 8);
+    var y = r.top - s.top + r.height * 0.55;
+    if (!cursor.classList.contains('on')) {
+      cursor.style.transition = 'none';
+      cursor.style.transform = 'translate(' + (x - 70) + 'px,' + (y + 60) + 'px)';
+      void cursor.offsetWidth;
+      cursor.style.transition = '';
+      cursor.classList.add('on');
+    }
+    cursor.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  }
+  function press(id) {
+    var target = document.getElementById(id);
+    cursor.classList.add('press');
+    if (target) target.classList.add('pressed');
+    later(180, function () {
+      cursor.classList.remove('press');
+      if (target) target.classList.remove('pressed');
+    });
+  }
+  function hideCursor() { cursor.classList.remove('on'); }
+
+  // What happens inside each step, besides elements entering and leaving.
+  var EFFECTS = {
+    1: [[0, function () { pointAt('fx-start'); }], [700, function () { press('fx-start'); }],
+        [800, function () { send('app-trip', 'user'); }],
+        [1500, function () { pointAt('fx-copy'); }], [2200, function () { press('fx-copy'); }],
+        [2600, hideCursor]],
+    2: [[0, function () { typeInto(typed[0], typed[0].getAttribute('data-full'), 900); }],
+        [1450, function () { send('to-app', 'ink-2'); }]],
+    3: [[0, function () { pointAt('fx-allow'); }], [700, function () { press('fx-allow'); }],
+        [800, function () { send('to-agent', 'user'); }], [1300, hideCursor]],
+    4: [[0, function () { pointAt('fx-compose'); }],
+        [500, function () { compose.classList.add('typed'); typeInto(compose, QUESTION, 1200); }],
+        [1900, function () { pointAt('fx-send'); }], [2400, function () { press('fx-send'); }],
+        [2480, function () { compose.textContent = COMPOSE_EMPTY; compose.classList.remove('typed'); }],
+        [2600, function () { send('to-agent', 'user'); }], [3000, hideCursor]],
+    5: [[250, function () { send('to-app', 'agent'); }],
+        [1300, function () { send('agent-trip', 'agent'); }],
+        [2100, function () { send('agent-trip', 'agent'); }],
+        [2900, function () { send('agent-trip', 'agent'); }]],
+    6: [[250, function () { send('to-app', 'agent'); }]],
+    7: [[250, function () { send('to-app', 'agent'); }],
+        [900, function () { addr.textContent = '/notes/n_launch'; }]]
+  };
+
+  // Play step n from the end of step n - 1.
+  function animate(n) {
+    clearTimers();
+    step = n;
+    render(n - 1);
+    caption(n);
+    parts.forEach(function (el) {
+      var wasOn = visibleAt(el, n - 1);
+      var isOn = visibleAt(el, n);
+      if (!wasOn && isOn) {
+        el.hidden = true;
+        later(num(el, 'data-at', 0), function () {
+          el.hidden = false;
+          el.classList.remove('enter');
+          void el.offsetWidth;
+          el.classList.add('enter');
+          scrollPanes();
+        });
+      } else if (wasOn && !isOn) {
+        later(num(el, 'data-out-at', 0), function () { el.hidden = true; scrollPanes(); });
+      }
+    });
+    (EFFECTS[n] || []).forEach(function (fx) { later(fx[0], fx[1]); });
+    later(DURATION[n], function () {
+      render(n);
+      if (autoplay && n < TOTAL) later(HOLD, function () { animate(n + 1); });
+      else autoplay = false;
+    });
+  }
+
+  function show(n) {
+    clearTimers();
+    autoplay = false;
+    step = n;
+    render(n);
+    caption(n);
+  }
+
+  function play() {
+    if (reduce.matches) { show(1); return; }
+    autoplay = true;
+    animate(1);
+  }
+
+  prev.addEventListener('click', function () { if (step > 1) show(step - 1); });
+  next.addEventListener('click', function () {
+    if (step >= TOTAL) return;
+    if (reduce.matches) { show(step + 1); return; }
+    autoplay = false;
+    animate(step + 1);
+  });
+  replay.addEventListener('click', play);
+
+  // Reduced motion: show the end state and let the reader step through.
+  // Otherwise wait before the first step, and play once when the illustration comes into view.
+  if (reduce.matches || !('IntersectionObserver' in window)) {
+    show(TOTAL);
+  } else {
+    render(0);
+    caption(1);
+    prev.disabled = true;
+    var seen = new IntersectionObserver(function (entries) {
+      if (entries.some(function (e) { return e.isIntersecting; })) { seen.disconnect(); play(); }
+    }, { threshold: 0.35 });
+    seen.observe(demo);
+  }
+})();
+</script>
+</body>
+</html>
