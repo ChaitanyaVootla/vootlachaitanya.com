@@ -255,7 +255,7 @@ export const projects = {
         alt: "sidedock landing page: the headline “Let your users bring their own AI agent into your app.” beside a prompt to paste into a coding agent, which asks it to use the sidedock skill to add the feature to an app",
         caption: "sidedock’s landing page",
       },
-      status: "Early beta · source opens soon",
+      status: "Early beta · repository private for now",
       body: "A kit for web apps whose users already pay for an AI agent. The app exposes an MCP endpoint and a small session layer, and a dock in the page holds one conversation between the user, the app and the user’s own agent. Their subscription does the thinking, so the app pays for no model tokens. It ships as a package and an agent skill, so a coding agent does the install.",
       capabilities: [
         "One session shared by the user, the app and the user’s agent",
@@ -265,9 +265,10 @@ export const projects = {
       ],
       stack: ["TypeScript", "MCP", "OAuth", "Next.js", "React", "PostgreSQL"],
       link: { href: "https://sidedock.vootlachaitanya.com", label: "sidedock.vootlachaitanya.com", note: "landing page" },
-      // Not public yet. Set to the GitHub URL when the source opens, and fill in
-      // LINKS in scripts/sync-sidedock.mjs at the same time.
-      source: null as string | null,
+      // The repository is private until launch, so this link works only for people with
+      // access. When it opens, update the status above and drop repoPrivate in
+      // scripts/sync-sidedock.mjs.
+      source: "https://github.com/ChaitanyaVootla/sidedock" as string | null,
     },
   ],
 } as const;

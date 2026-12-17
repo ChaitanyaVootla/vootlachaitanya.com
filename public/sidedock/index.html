@@ -213,6 +213,8 @@ p + p { margin-top: 0.9em; }
 .btn-plain:hover { background: var(--sink); }
 .btn-off { color: var(--ink-2); border: 1px dashed var(--line-strong); cursor: default; }
 .later { color: var(--ink-2); font-size: 0.9em; }
+a.btn-off { cursor: pointer; }
+a.btn-off:hover { color: var(--ink); border-style: solid; }
 .small-print { margin-top: 1.25rem; font-size: 0.9rem; color: var(--ink-2); max-width: 34rem; }
 
 .kicker { font-family: var(--serif); font-size: clamp(1.3rem, 2.2vw, 1.6rem); line-height: 1.25; font-weight: 600; margin-bottom: 1rem; max-width: 24ch; }
@@ -620,7 +622,7 @@ h3.sub { margin-top: 3.25rem; margin-bottom: 0.6rem; }
       <h1 id="hero-title">Let your users bring their own AI agent into your app.</h1>
       <p class="lead">A dock in your app holds one conversation between the user, your app and the user's own agent. <strong>Their AI subscription does the thinking, so your app pays for no model tokens.</strong> The same skill that installs it can make the rest of your site ready for agents.</p>
       <div class="actions">
-        <span class="btn btn-off" data-link="repo" data-on="View on GitHub" data-on-class="btn btn-primary">Source opens soon</span>
+        <span class="btn btn-off" data-link="repo" data-on="View on GitHub" data-on-class="btn btn-primary" data-private="GitHub, private for now">Source opens soon</span>
         <a class="btn btn-primary" href="#install" data-when-repo-class="btn btn-plain">What the skill does</a>
       </div>
       <p class="small-print">A TypeScript package and an agent skill, under the MIT licence. Designed for Claude Code, claude.ai, ChatGPT and Cursor.</p>
@@ -1036,7 +1038,7 @@ h3.sub { margin-top: 3.25rem; margin-bottom: 0.6rem; }
     <div>
       <h2>Where to go next</h2>
       <ul>
-        <li><span data-link="repo">The repository</span><span class="later" data-link-off="repo"> opens with the source</span></li>
+        <li><span data-link="repo">The repository</span><span class="later" data-link-off="repo" data-private=" is private for now"> opens with the source</span></li>
         <li><span data-link="docs">The docs</span><span class="later" data-link-off="docs"> open with the source</span></li>
         <li><span data-link="example">The example app, next-notes</span><span class="later" data-link-off="example"> opens with the source</span></li>
       </ul>
@@ -1054,7 +1056,10 @@ h3.sub { margin-top: 3.25rem; margin-bottom: 0.6rem; }
   'use strict';
 
   // ---- Public links. A host script may rewrite the next line; an empty string means "not public yet". ----
-  var LINKS = {"repo":"","docs":"","example":""};
+  // A host may also add repoPrivate: true. The repository is then linked and marked private, and the
+  // page keeps saying that the source is not public yet.
+  var LINKS = {"repo":"https://github.com/ChaitanyaVootla/sidedock","repoPrivate":true,"docs":"","example":""};
+  var repoPrivate = !!(LINKS.repo && LINKS.repoPrivate);
 
   // ---- Product name ----
   document.querySelectorAll('[data-product]').forEach(function (el) { el.textContent = PRODUCT; });
@@ -1064,18 +1069,26 @@ h3.sub { margin-top: 3.25rem; margin-bottom: 0.6rem; }
     var key = el.getAttribute('data-link');
     var url = LINKS[key];
     if (!url) return;
+    var held = key === 'repo' && repoPrivate;
     var a = document.createElement('a');
-    a.className = el.getAttribute('data-on-class') || el.className;
+    a.className = held ? el.className : (el.getAttribute('data-on-class') || el.className);
     a.href = url;
     a.setAttribute('data-link', key);
-    if (el.hasAttribute('data-on')) a.textContent = el.getAttribute('data-on');
+    if (held && el.hasAttribute('data-private')) a.textContent = el.getAttribute('data-private');
+    else if (!held && el.hasAttribute('data-on')) a.textContent = el.getAttribute('data-on');
     else while (el.firstChild) a.appendChild(el.firstChild);
     el.parentNode.replaceChild(a, el);
   });
   document.querySelectorAll('[data-link-off]').forEach(function (el) {
-    if (LINKS[el.getAttribute('data-link-off')]) el.hidden = true;
+    var key = el.getAttribute('data-link-off');
+    if (!LINKS[key]) return;
+    if (key === 'repo' && repoPrivate) {
+      if (el.hasAttribute('data-private')) el.textContent = el.getAttribute('data-private');
+      return;
+    }
+    el.hidden = true;
   });
-  if (LINKS.repo) {
+  if (LINKS.repo && !repoPrivate) {
     document.querySelectorAll('[data-when-repo-class]').forEach(function (el) {
       el.className = el.getAttribute('data-when-repo-class');
     });

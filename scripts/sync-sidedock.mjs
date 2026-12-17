@@ -21,7 +21,8 @@ const SHARE_IMAGE = "https://sidedock.vootlachaitanya.com/og.jpg";
 const CREDIT = 'Built by <a href="https://vootlachaitanya.com/">Chaitanya Vootla</a>.';
 // Fill these in when the source is public. While one is empty the page shows
 // "Source opens soon" in place of that link.
-const LINKS = { repo: "", docs: "", example: "" };
+// The repository is private until launch: repoPrivate keeps the page saying so. Remove it then.
+const LINKS = { repo: "https://github.com/ChaitanyaVootla/sidedock", repoPrivate: true, docs: "", example: "" };
 
 const source = process.argv[2];
 if (!source) {
