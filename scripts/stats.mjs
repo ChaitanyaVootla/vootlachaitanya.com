@@ -23,6 +23,10 @@
 // (a city near the visitor) is shown for all traffic. Visitors are counted as
 // distinct IP address and browser pairs per day; neither is written anywhere
 // but in the logs themselves.
+//
+// The sidedock landing page (sidedock.vootlachaitanya.com) is a second
+// distribution that logs under cf-sidedock/. It has no page-view beacon, so its
+// section counts page fetches by browsers that do not look like bots.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -31,10 +35,12 @@ import { gunzipSync } from "node:zlib";
 
 const BUCKET = process.env.STATS_BUCKET ?? "vootlachaitanya-com-cf-logs-620733889764";
 const PREFIX = "cf/";
+const SIDEDOCK_PREFIX = "cf-sidedock/";
 const BEACON = "/n.txt";
 const MAX_READ_SECONDS = 1800; // a tab left open longer counts as 30 minutes
 const root = join(import.meta.dirname, "..");
 const cache = join(root, ".stats", "logs");
+const sidedockCache = join(root, ".stats", "logs-sidedock");
 const tzCountry = JSON.parse(readFileSync(join(import.meta.dirname, "data", "tz-countries.json"), "utf8")).zones;
 
 // ---------- arguments ----------
@@ -53,13 +59,16 @@ const inWindow = new Set(dates);
 
 // ---------- download ----------
 mkdirSync(cache, { recursive: true });
+mkdirSync(sidedockCache, { recursive: true });
 if (!flag("--no-sync")) {
   const include = dates.flatMap((d) => ["--include", `*.${d}-*`]);
   try {
-    execFileSync("aws", ["s3", "sync", `s3://${BUCKET}/${PREFIX}`, cache, "--only-show-errors", "--exclude", "*", ...include], {
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
+    for (const [prefix, dir] of [[PREFIX, cache], [SIDEDOCK_PREFIX, sidedockCache]]) {
+      execFileSync("aws", ["s3", "sync", `s3://${BUCKET}/${prefix}`, dir, "--only-show-errors", "--exclude", "*", ...include], {
+        stdio: "inherit",
+        shell: process.platform === "win32",
+      });
+    }
   } catch {
     console.error("Could not download the logs. Check the AWS credentials, or run with --no-sync.");
     process.exit(1);
@@ -198,41 +207,49 @@ const dec = (s) => {
 };
 const hash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
-const rows = [];
-let fileCount = 0;
-for (const name of readdirSync(cache)) {
-  const m = name.match(/\.(\d{4}-\d{2}-\d{2})-\d{2}\./);
-  if (!m || !inWindow.has(m[1]) || !name.endsWith(".gz")) continue;
-  fileCount++;
-  let fields = [];
-  for (const line of gunzipSync(readFileSync(join(cache, name))).toString("utf8").split("\n")) {
-    if (!line) continue;
-    if (line.startsWith("#Fields:")) {
-      fields = line.slice(8).trim().split(" ");
-      continue;
+// Reads one distribution's log files into rows. Returns how many files it read.
+const readLogs = (dir, rows) => {
+  let files = 0;
+  for (const name of readdirSync(dir)) {
+    const m = name.match(/\.(\d{4}-\d{2}-\d{2})-\d{2}\./);
+    if (!m || !inWindow.has(m[1]) || !name.endsWith(".gz")) continue;
+    files++;
+    let fields = [];
+    for (const line of gunzipSync(readFileSync(join(dir, name))).toString("utf8").split("\n")) {
+      if (!line) continue;
+      if (line.startsWith("#Fields:")) {
+        fields = line.slice(8).trim().split(" ");
+        continue;
+      }
+      if (line.startsWith("#")) continue;
+      const parts = line.split("\t");
+      const r = Object.fromEntries(fields.map((f, i) => [f, parts[i]]));
+      if (!inWindow.has(r.date)) continue;
+      const ua = dec(r["cs(User-Agent)"]);
+      rows.push({
+        date: r.date,
+        time: r.time,
+        ip: r["c-ip"],
+        method: r["cs-method"],
+        path: dec(r["cs-uri-stem"]),
+        query: r["cs-uri-query"] === "-" ? "" : r["cs-uri-query"],
+        status: Number(r["sc-status"]),
+        bytes: Number(r["sc-bytes"]) || 0,
+        result: r["x-edge-result-type"] ?? "",
+        seconds: Number(r["time-taken"]) || 0,
+        ...edgeOf(r["x-edge-location"]),
+        ua,
+        family: classify(ua),
+        referer: r["cs(Referer)"] && r["cs(Referer)"] !== "-" ? dec(r["cs(Referer)"]) : "",
+      });
     }
-    if (line.startsWith("#")) continue;
-    const parts = line.split("\t");
-    const r = Object.fromEntries(fields.map((f, i) => [f, parts[i]]));
-    if (!inWindow.has(r.date)) continue;
-    const ua = dec(r["cs(User-Agent)"]);
-    rows.push({
-      date: r.date,
-      time: r.time,
-      ip: r["c-ip"],
-      method: r["cs-method"],
-      path: dec(r["cs-uri-stem"]),
-      query: r["cs-uri-query"] === "-" ? "" : r["cs-uri-query"],
-      status: Number(r["sc-status"]),
-      bytes: Number(r["sc-bytes"]) || 0,
-      result: r["x-edge-result-type"] ?? "",
-      seconds: Number(r["time-taken"]) || 0,
-      ...edgeOf(r["x-edge-location"]),
-      ua,
-      family: classify(ua),
-    });
   }
-}
+  return files;
+};
+const rows = [];
+const fileCount = readLogs(cache, rows);
+const sidedockRows = [];
+const sidedockFileCount = readLogs(sidedockCache, sidedockRows);
 
 // ---------- helpers ----------
 const bump = (map, key, n = 1) => map.set(key, (map.get(key) ?? 0) + n);
@@ -460,6 +477,34 @@ const summary = {
   generatedAt: new Date().toISOString(),
 };
 
+// ---------- the sidedock landing page ----------
+const sdPeople = sidedockRows.filter((r) => r.family === "Person" && isPage(r));
+const sdRefMap = new Map();
+for (const r of sdPeople) {
+  const host = r.referer.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
+  if (host && host !== "sidedock.vootlachaitanya.com") bump(sdRefMap, host);
+}
+const sdBotMap = new Map();
+for (const r of sidedockRows) if (r.family !== "Person") bump(sdBotMap, `${r.family}|${nameOf(r.ua)}`);
+const sidedock = {
+  summary: {
+    requests: sidedockRows.length,
+    pageFetches: sdPeople.length,
+    visitors: new Set(sdPeople.map(visitor)).size,
+    botRequests: sidedockRows.filter((r) => r.family !== "Person").length,
+    logFiles: sidedockFileCount,
+  },
+  daily: dates.map((date) => {
+    const day = sdPeople.filter((r) => r.date === date);
+    return { date, pageFetches: day.length, visitors: new Set(day.map(visitor)).size };
+  }),
+  referrers: [...sdRefMap].map(([referrer, pageFetches]) => ({ referrer, pageFetches })).sort(desc("pageFetches")).slice(0, 15),
+  crawlers: [...sdBotMap]
+    .map(([key, requests]) => ({ type: key.split("|")[0], name: key.split("|")[1], requests }))
+    .sort(desc("requests"))
+    .slice(0, 15),
+};
+
 // ---------- JSON for the dashboard ----------
 if (jsonOut) {
   const meta = [
@@ -489,6 +534,7 @@ if (jsonOut) {
     edges,
     statuses,
     notFound,
+    sidedock,
   };
   writeFileSync(jsonOut, JSON.stringify(out));
   console.log(`Wrote ${jsonOut}`);
@@ -508,8 +554,18 @@ const table = (head, body) => {
 
 console.log(`\nvootlachaitanya.com, last ${days} day${days > 1 ? "s" : ""} (${dates[0]} to ${today}, UTC)`);
 console.log(`${fileCount} log files, ${rows.length} requests.`);
+const printSidedock = () => {
+  console.log("\nSIDEDOCK LANDING PAGE  (sidedock.vootlachaitanya.com: page fetches by browsers, no page-view beacon)");
+  console.log(`  ${sidedock.summary.pageFetches} page fetches from ${sidedock.summary.visitors} browsers; ${sidedock.summary.botRequests} of ${sidedock.summary.requests} requests came from bots and tools (${sidedockFileCount} log files).\n`);
+  table(["Day", "Page fetches", "Browsers"], sidedock.daily.filter((d) => d.pageFetches).map((d) => [d.date, d.pageFetches, d.visitors]));
+  console.log("\n  Referrers");
+  table(["Referrer", "Page fetches"], sidedock.referrers.map((r) => [r.referrer, r.pageFetches]));
+  console.log("\n  Crawlers, agents and tools");
+  table(["Type", "Name", "Requests"], sidedock.crawlers.map((b) => [b.type, b.name, b.requests]));
+};
 if (!rows.length) {
   console.log("\nNo requests in this window yet. CloudFront delivers logs a few minutes to an hour after the requests.");
+  if (sidedockRows.length) printSidedock();
   process.exit(0);
 }
 
@@ -544,6 +600,8 @@ table(
   ["Type", "Name", "Requests", "Pages", ".md twins", "llms.txt", "RSS", "Sitemap/robots"],
   crawlers.slice(0, 30).map((b) => [b.type, b.name, b.requests, b.pages, b.md, b.llms, b.rss, b.sitemap]),
 );
+
+printSidedock();
 
 console.log("\nCDN");
 console.log(`  ${summary.mbServed} MB served, cache hits ${summary.cacheHitPct ?? "-"}%, page response median ${summary.pageMsMedian ?? "-"} ms, p95 ${summary.pageMsP95 ?? "-"} ms`);
