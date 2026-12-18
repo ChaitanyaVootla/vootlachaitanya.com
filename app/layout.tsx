@@ -127,7 +127,8 @@ const jsonLd = [
 //   t=e  a click on an element with data-event (its data-event-* go along)
 // It runs only on the real host, so local previews stay out of the numbers.
 // Opening any page with ?notrack=1 stops counting that browser, ?notrack=0
-// starts again.
+// starts again. scripts/sync-sidedock.mjs adds a copy of this script to the
+// sidedock landing page; change both together.
 const host = new URL(site.url).hostname;
 const beaconScript = `(function(){try{
 var H=${JSON.stringify(host)},P=${JSON.stringify(site.analytics.path)},K="vc-notrack",h=location.hostname;
