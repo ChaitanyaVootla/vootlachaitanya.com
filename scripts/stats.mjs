@@ -24,9 +24,14 @@
 // distinct IP address and browser pairs per day; neither is written anywhere
 // but in the logs themselves.
 //
-// The sidedock landing page (sidedock.vootlachaitanya.com) is a second
-// distribution that logs under cf-sidedock/. It has no page-view beacon, so its
-// section counts page fetches by browsers that do not look like bots.
+// The sidedock landing page is served at sidedock.vootlachaitanya.com (a second
+// distribution that logs under cf-sidedock/, copied to ./.stats/logs-sidedock)
+// and at vootlachaitanya.com/sidedock/. scripts/sync-sidedock.mjs gives the page
+// the same beacon, so its views (from the subdomain's logs, and from the main
+// logs where p starts with /sidedock/) go through the same people pipeline and
+// are printed in their own section, kept out of the main site's numbers. That
+// section also counts page fetches by browsers that sent no view (all of them,
+// before the beacon was added) and the bots that hit the subdomain.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -291,46 +296,62 @@ for (const file of readdirSync(join(root, "content", "blog"))) {
 }
 
 // ---------- people (beacon) ----------
-const pageViews = [];
-const leaves = new Map(); // view id -> { s, d }
-const clickCounts = new Map();
-const beaconVisitors = new Set();
-for (const r of rows) {
-  if (r.path !== BEACON || r.family !== "Person") continue;
+// The same pipeline serves the main site and the sidedock landing page: each
+// gets its own set of beacon requests, and the functions below turn a set into
+// views, read time, clicks and the tables.
+const beaconQuery = (r) => {
   const q = Object.fromEntries(new URLSearchParams(r.query));
   for (const k of Object.keys(q)) q[k] = dec(q[k]);
-  if (q.t === "v") {
-    const cc = tzCountry[q.tz] ?? "";
-    pageViews.push({
-      date: r.date,
-      time: r.time,
-      page: q.p || "?",
-      id: q.i || "",
-      ref: (q.r || "").replace(/\/$/, ""),
-      source: q.source || "",
-      campaign: [q.source, q.medium, q.campaign].filter(Boolean).join(" / "),
-      tz: q.tz || "",
-      cc,
-      lang: q.l || "",
-      device: deviceOf(r.ua),
-      browser: browserOf(r.ua),
-      system: systemOf(r.ua),
-      edge: r.edge,
-      v: visitor(r),
-    });
-    beaconVisitors.add(visitorKey(r));
-  } else if (q.t === "l" && q.i) {
-    const prev = leaves.get(q.i) ?? { s: 0, d: 0 };
-    leaves.set(q.i, { s: Math.max(prev.s, Math.min(MAX_READ_SECONDS, Number(q.s) || 0)), d: Math.max(prev.d, Math.min(100, Number(q.d) || 0)) });
-  } else if (q.t === "e") {
-    const detail = Object.entries(q)
-      .filter(([k]) => k.startsWith("x_"))
-      .map(([k, val]) => `${k.slice(2)}: ${val}`)
-      .join(", ");
-    bump(clickCounts, `${q.e}\u0000${detail}`);
+  return q;
+};
+const isBeacon = (r) => r.path === BEACON && r.family === "Person";
+// The landing page is also served at vootlachaitanya.com/sidedock/; its beacon
+// requests there land in the main site's logs with p=/sidedock/.
+const isSidedockPath = (path) => /^\/sidedock(\/|$)/.test(path || "");
+
+// Reads beacon requests ({ r: log row, q: query }) into views, leaves and clicks.
+// pageOf names the page a view counts under.
+const collectPeople = (beacons, pageOf = (b) => b.q.p || "?") => {
+  const views = [];
+  const leaves = new Map(); // view id -> { s, d }
+  const clickCounts = new Map();
+  const viewers = new Set(); // visitorKey of every browser that sent a view
+  for (const b of beacons) {
+    const { r, q } = b;
+    if (q.t === "v") {
+      const cc = tzCountry[q.tz] ?? "";
+      views.push({
+        date: r.date,
+        time: r.time,
+        page: pageOf(b),
+        id: q.i || "",
+        ref: (q.r || "").replace(/\/$/, ""),
+        source: q.source || "",
+        campaign: [q.source, q.medium, q.campaign].filter(Boolean).join(" / "),
+        tz: q.tz || "",
+        cc,
+        lang: q.l || "",
+        device: deviceOf(r.ua),
+        browser: browserOf(r.ua),
+        system: systemOf(r.ua),
+        edge: r.edge,
+        v: visitor(r),
+      });
+      viewers.add(visitorKey(r));
+    } else if (q.t === "l" && q.i) {
+      const prev = leaves.get(q.i) ?? { s: 0, d: 0 };
+      leaves.set(q.i, { s: Math.max(prev.s, Math.min(MAX_READ_SECONDS, Number(q.s) || 0)), d: Math.max(prev.d, Math.min(100, Number(q.d) || 0)) });
+    } else if (q.t === "e") {
+      const detail = Object.entries(q)
+        .filter(([k]) => k.startsWith("x_"))
+        .map(([k, val]) => `${k.slice(2)}: ${val}`)
+        .join(", ");
+      bump(clickCounts, `${q.e}\u0000${detail}`);
+    }
   }
-}
-const engagementOf = (views) => {
+  return { views, leaves, clickCounts, viewers };
+};
+const engagementOf = (views, leaves) => {
   const e = views.map((p) => leaves.get(p.id)).filter(Boolean);
   return {
     engagedViews: e.length,
@@ -339,57 +360,89 @@ const engagementOf = (views) => {
     readToEndPct: e.length ? round((100 * e.filter((x) => x.d >= 90).length) / e.length) : null,
   };
 };
+// The headline numbers for a set of people.
+const peopleSummary = ({ views, leaves }) => {
+  const e = engagementOf(views, leaves);
+  return {
+    views: views.length,
+    visitors: new Set(views.map((p) => p.v)).size,
+    countries: new Set(views.map((p) => p.cc).filter(Boolean)).size,
+    engagedViews: e.engagedViews,
+    medianReadSeconds: e.medianReadSeconds,
+    readToEndPct: e.readToEndPct,
+  };
+};
+// The tables for a set of people, with one daily row per date in days.
+const peopleTables = ({ views, clickCounts }, days) => {
+  const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, views: 0 }));
+  for (const p of views) hours[localHour(p.date, p.time, p.tz)].views++;
+  return {
+    daily: days.map((date) => {
+      const pv = views.filter((p) => p.date === date);
+      return { date, views: pv.length, visitors: new Set(pv.map((p) => p.v)).size };
+    }),
+    pages: tally(views, (p) => p.page, "page").slice(0, 25),
+    referrers: tally(views.filter((p) => p.ref), (p) => p.ref, "referrer").slice(0, 25),
+    campaigns: tally(views.filter((p) => p.campaign), (p) => p.campaign, "campaign").slice(0, 25),
+    channels: tally(views, (p) => channelOf(p.source, p.ref), "channel"),
+    countries: tally(views, (p) => p.cc || "?", "code").map((c) => ({
+      country: c.code === "?" ? "Unknown (no time zone sent)" : countryName(c.code),
+      code: c.code === "?" ? "" : c.code,
+      views: c.views,
+      visitors: c.visitors,
+    })),
+    languages: tally(views, (p) => p.lang || "?", "code").map((l) => {
+      let name = "Not sent";
+      if (l.code !== "?") {
+        try {
+          name = languageName.of(l.code) ?? l.code;
+        } catch {
+          name = l.code;
+        }
+      }
+      return { language: name, code: l.code === "?" ? "" : l.code, views: l.views, visitors: l.visitors };
+    }),
+    devices: tally(views, (p) => p.device, "device"),
+    browsers: tally(views, (p) => p.browser, "browser"),
+    systems: tally(views, (p) => p.system, "system"),
+    hours,
+    clicks: [...clickCounts]
+      .map(([k, n]) => {
+        const [event, detail] = k.split("\u0000");
+        return { event, detail: detail || "-", clicks: n };
+      })
+      .sort(desc("clicks"))
+      .slice(0, 30),
+  };
+};
+// Page fetches by browsers (not bots) that sent no view from the same browser that day.
+const silentOf = (pageRows, viewers) => pageRows.filter((r) => !viewers.has(visitorKey(r)));
+
+const mainBeacons = [];
+const sidedockBeacons = [];
+for (const r of rows) {
+  if (!isBeacon(r)) continue;
+  const q = beaconQuery(r);
+  (isSidedockPath(q.p) ? sidedockBeacons : mainBeacons).push({ r, q, host: "vootlachaitanya.com" });
+}
+for (const r of sidedockRows) if (isBeacon(r)) sidedockBeacons.push({ r, q: beaconQuery(r), host: "sidedock.vootlachaitanya.com" });
+
+const main = collectPeople(mainBeacons);
+const pageViews = main.views;
 
 const firstLogDate = rows.reduce((min, r) => (r.date < min ? r.date : min), today);
 const shownDates = dates.filter((d) => d >= firstLogDate);
 
-const daily = shownDates.map((date) => {
-  const pv = pageViews.filter((p) => p.date === date);
-  const dayRows = rows.filter((r) => r.date === date);
+const mainTables = peopleTables(main, shownDates);
+const daily = mainTables.daily.map((d) => {
+  const dayRows = rows.filter((r) => r.date === d.date);
   return {
-    date,
-    views: pv.length,
-    visitors: new Set(pv.map((p) => p.v)).size,
+    ...d,
     botPageFetches: dayRows.filter((r) => r.family !== "Person" && isPage(r)).length,
     agentRequests: dayRows.filter((r) => r.family === "AI agent").length,
   };
 });
-
-const pages = tally(pageViews, (p) => p.page, "page").slice(0, 25);
-const referrers = tally(pageViews.filter((p) => p.ref), (p) => p.ref, "referrer").slice(0, 25);
-const campaigns = tally(pageViews.filter((p) => p.campaign), (p) => p.campaign, "campaign").slice(0, 25);
-const channels = tally(pageViews, (p) => channelOf(p.source, p.ref), "channel");
-const countries = tally(pageViews, (p) => p.cc || "?", "code").map((c) => ({
-  country: c.code === "?" ? "Unknown (no time zone sent)" : countryName(c.code),
-  code: c.code === "?" ? "" : c.code,
-  views: c.views,
-  visitors: c.visitors,
-}));
-const languages = tally(pageViews, (p) => p.lang || "?", "code").map((l) => {
-  let name = "Not sent";
-  if (l.code !== "?") {
-    try {
-      name = languageName.of(l.code) ?? l.code;
-    } catch {
-      name = l.code;
-    }
-  }
-  return { language: name, code: l.code === "?" ? "" : l.code, views: l.views, visitors: l.visitors };
-});
-const devices = tally(pageViews, (p) => p.device, "device");
-const browsers = tally(pageViews, (p) => p.browser, "browser");
-const systems = tally(pageViews, (p) => p.system, "system");
-const hourCounts = Array.from({ length: 24 }, (_, hour) => ({ hour, views: 0 }));
-for (const p of pageViews) hourCounts[localHour(p.date, p.time, p.tz)].views++;
-const hours = hourCounts;
-
-const clicks = [...clickCounts]
-  .map(([k, n]) => {
-    const [event, detail] = k.split("\u0000");
-    return { event, detail: detail || "-", clicks: n };
-  })
-  .sort(desc("clicks"))
-  .slice(0, 30);
+const { pages, referrers, campaigns, channels, countries, languages, devices, browsers, systems, hours, clicks } = mainTables;
 
 // ---------- crawlers, agents and tools ----------
 const kinds = {
@@ -421,7 +474,7 @@ const posts = [...postTitles]
       title,
       views: pv.length,
       visitors: new Set(pv.map((p) => p.v)).size,
-      ...engagementOf(pv),
+      ...engagementOf(pv, main.leaves),
       botPageFetches: served.filter((r) => r.family !== "Person" && isPage(r)).length,
       linkPreviews: served.filter((r) => r.family === "Link preview").length,
       mdFetches: md.length,
@@ -450,17 +503,17 @@ const edges = [...edgeMap.values()].sort(desc("requests")).slice(0, 25);
 
 // ---------- summary ----------
 const humanPages = rows.filter((r) => r.family === "Person" && isPage(r));
-const silent = humanPages.filter((r) => !beaconVisitors.has(visitorKey(r)));
-const allEngagement = engagementOf(pageViews);
+// A fetch of /sidedock/ on this host is answered by that page's own beacon, which
+// is counted in the sidedock section, so it is checked against those views.
+const sidedockOnMain = collectPeople(sidedockBeacons.filter((b) => b.host === "vootlachaitanya.com"));
+const silent = [
+  ...silentOf(humanPages.filter((r) => !isSidedockPath(r.path)), main.viewers),
+  ...silentOf(humanPages.filter((r) => isSidedockPath(r.path)), sidedockOnMain.viewers),
+];
 const summary = {
   from: shownDates[0] ?? today,
   to: today,
-  views: pageViews.length,
-  visitors: new Set(pageViews.map((p) => p.v)).size,
-  countries: new Set(pageViews.map((p) => p.cc).filter(Boolean)).size,
-  engagedViews: allEngagement.engagedViews,
-  medianReadSeconds: allEngagement.medianReadSeconds,
-  readToEndPct: allEngagement.readToEndPct,
+  ...peopleSummary(main),
   browserPageFetches: humanPages.length,
   pageFetchesWithoutView: silent.length,
   requests: rows.length,
@@ -478,27 +531,44 @@ const summary = {
 };
 
 // ---------- the sidedock landing page ----------
-const sdPeople = sidedockRows.filter((r) => r.family === "Person" && isPage(r));
-const sdRefMap = new Map();
-for (const r of sdPeople) {
+// Views come from its beacon on both addresses; pages are named with the host
+// so the two addresses stay apart. Page fetches by browsers count fetches of
+// the page itself on both addresses (the only measure before the beacon).
+const sd = collectPeople(sidedockBeacons, (b) => `${b.host}${b.q.p || "/"}`);
+const sdPageRows = [
+  ...sidedockRows.filter((r) => r.family === "Person" && isPage(r)),
+  ...rows.filter((r) => r.family === "Person" && isPage(r) && isSidedockPath(r.path)),
+];
+const sdFirstDate = [...sidedockRows, ...sd.views].reduce((min, r) => (r.date < min ? r.date : min), today);
+const sdDates = dates.filter((d) => d >= sdFirstDate);
+const sdTables = peopleTables(sd, sdDates);
+const sdSilent = silentOf(sdPageRows, sd.viewers);
+// Referrers as the browser sent them with the page fetch (the Referer header).
+const sdFetchRefMap = new Map();
+for (const r of sdPageRows) {
   const host = r.referer.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
-  if (host && host !== "sidedock.vootlachaitanya.com") bump(sdRefMap, host);
+  if (host && host !== "sidedock.vootlachaitanya.com") bump(sdFetchRefMap, host);
 }
 const sdBotMap = new Map();
 for (const r of sidedockRows) if (r.family !== "Person") bump(sdBotMap, `${r.family}|${nameOf(r.ua)}`);
 const sidedock = {
   summary: {
+    from: sdDates[0] ?? today,
+    to: today,
+    ...peopleSummary(sd),
+    pageFetches: sdPageRows.length,
+    pageFetchBrowsers: new Set(sdPageRows.map(visitor)).size,
+    pageFetchesWithoutView: sdSilent.length,
     requests: sidedockRows.length,
-    pageFetches: sdPeople.length,
-    visitors: new Set(sdPeople.map(visitor)).size,
     botRequests: sidedockRows.filter((r) => r.family !== "Person").length,
     logFiles: sidedockFileCount,
   },
-  daily: dates.map((date) => {
-    const day = sdPeople.filter((r) => r.date === date);
-    return { date, pageFetches: day.length, visitors: new Set(day.map(visitor)).size };
+  ...sdTables,
+  daily: sdTables.daily.map((d) => {
+    const day = sdPageRows.filter((r) => r.date === d.date);
+    return { ...d, pageFetches: day.length, pageFetchBrowsers: new Set(day.map(visitor)).size };
   }),
-  referrers: [...sdRefMap].map(([referrer, pageFetches]) => ({ referrer, pageFetches })).sort(desc("pageFetches")).slice(0, 15),
+  fetchReferrers: [...sdFetchRefMap].map(([referrer, pageFetches]) => ({ referrer, pageFetches })).sort(desc("pageFetches")).slice(0, 15),
   crawlers: [...sdBotMap]
     .map(([key, requests]) => ({ type: key.split("|")[0], name: key.split("|")[1], requests }))
     .sort(desc("requests"))
@@ -554,13 +624,36 @@ const table = (head, body) => {
 
 console.log(`\nvootlachaitanya.com, last ${days} day${days > 1 ? "s" : ""} (${dates[0]} to ${today}, UTC)`);
 console.log(`${fileCount} log files, ${rows.length} requests.`);
+// The people tables, printed the same way for the main site and the landing page.
+const printPeople = (s, t) => {
+  console.log(`  ${s.views} page views from ${s.visitors} visitors in ${s.countries} countries`);
+  console.log(`  Median time on page ${s.medianReadSeconds ?? "-"} s, read to the end ${s.readToEndPct ?? "-"}% (of ${s.engagedViews} views that reported back)\n`);
+  table(["Day", "Views", "Visitors"], t.daily.map((d) => [d.date, d.views, d.visitors]));
+  console.log("\n  Channels");
+  table(["Channel", "Views", "Visitors"], t.channels.map((c) => [c.channel, c.views, c.visitors]));
+  console.log("\n  Countries (from time zone)");
+  table(["Country", "Views", "Visitors"], t.countries.slice(0, 15).map((c) => [c.country, c.views, c.visitors]));
+  console.log("\n  Devices, browsers, systems");
+  table(["Device", "Views"], t.devices.map((d) => [d.device, d.views]));
+  table(["Browser", "Views"], t.browsers.map((d) => [d.browser, d.views]));
+  table(["System", "Views"], t.systems.map((d) => [d.system, d.views]));
+  console.log("\n  Pages");
+  table(["Page", "Views", "Visitors"], t.pages.slice(0, 20).map((p) => [p.page, p.views, p.visitors]));
+  console.log("\n  Clicks");
+  table(["Event", "Detail", "Clicks"], t.clicks.slice(0, 25).map((c) => [c.event, c.detail, c.clicks]));
+};
 const printSidedock = () => {
-  console.log("\nSIDEDOCK LANDING PAGE  (sidedock.vootlachaitanya.com: page fetches by browsers, no page-view beacon)");
-  console.log(`  ${sidedock.summary.pageFetches} page fetches from ${sidedock.summary.visitors} browsers; ${sidedock.summary.botRequests} of ${sidedock.summary.requests} requests came from bots and tools (${sidedockFileCount} log files).\n`);
-  table(["Day", "Page fetches", "Browsers"], sidedock.daily.filter((d) => d.pageFetches).map((d) => [d.date, d.pageFetches, d.visitors]));
+  const s = sidedock.summary;
+  console.log("\nSIDEDOCK LANDING PAGE  (sidedock.vootlachaitanya.com and vootlachaitanya.com/sidedock/: page views sent by the page itself, bots removed)");
+  printPeople(s, sidedock);
   console.log("\n  Referrers");
-  table(["Referrer", "Page fetches"], sidedock.referrers.map((r) => [r.referrer, r.pageFetches]));
-  console.log("\n  Crawlers, agents and tools");
+  table(["Referrer", "Views", "Visitors"], sidedock.referrers.slice(0, 15).map((r) => [r.referrer, r.views, r.visitors]));
+  console.log("\n  Page fetches by browsers that sent no page view");
+  console.log(`  ${s.pageFetchesWithoutView} of ${s.pageFetches} page fetches, from ${new Set(sdSilent.map(visitor)).size} browsers (fetches before the beacon was added count here).`);
+  table(["Day", "Page fetches", "Browsers"], sidedock.daily.filter((d) => d.pageFetches).map((d) => [d.date, d.pageFetches, d.pageFetchBrowsers]));
+  console.log("\n  Referrers sent with page fetches (the Referer header)");
+  table(["Referrer", "Page fetches"], sidedock.fetchReferrers.map((r) => [r.referrer, r.pageFetches]));
+  console.log(`\n  Crawlers, agents and tools  (${s.botRequests} of ${s.requests} requests to the subdomain, ${sidedockFileCount} log files)`);
   table(["Type", "Name", "Requests"], sidedock.crawlers.map((b) => [b.type, b.name, b.requests]));
 };
 if (!rows.length) {
@@ -570,21 +663,7 @@ if (!rows.length) {
 }
 
 console.log("\nPEOPLE  (page views sent by the page itself, bots removed)");
-console.log(`  ${summary.views} page views from ${summary.visitors} visitors in ${summary.countries} countries`);
-console.log(`  Median time on page ${summary.medianReadSeconds ?? "-"} s, read to the end ${summary.readToEndPct ?? "-"}% (of ${summary.engagedViews} views that reported back)\n`);
-table(["Day", "Views", "Visitors"], daily.map((d) => [d.date, d.views, d.visitors]));
-console.log("\n  Channels");
-table(["Channel", "Views", "Visitors"], channels.map((c) => [c.channel, c.views, c.visitors]));
-console.log("\n  Countries (from time zone)");
-table(["Country", "Views", "Visitors"], countries.slice(0, 15).map((c) => [c.country, c.views, c.visitors]));
-console.log("\n  Devices, browsers, systems");
-table(["Device", "Views"], devices.map((d) => [d.device, d.views]));
-table(["Browser", "Views"], browsers.map((d) => [d.browser, d.views]));
-table(["System", "Views"], systems.map((d) => [d.system, d.views]));
-console.log("\n  Pages");
-table(["Page", "Views", "Visitors"], pages.slice(0, 20).map((p) => [p.page, p.views, p.visitors]));
-console.log("\n  Clicks");
-table(["Event", "Detail", "Clicks"], clicks.slice(0, 25).map((c) => [c.event, c.detail, c.clicks]));
+printPeople(summary, { ...mainTables, daily });
 
 console.log("\nPAGES FETCHED BY BROWSERS THAT SENT NO PAGE VIEW");
 console.log(`  ${silent.length} of ${humanPages.length} page fetches, from ${new Set(silent.map(visitor)).size} browsers.`);

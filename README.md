@@ -40,7 +40,7 @@ npm run dev        # http://localhost:3000
 | `lib/feed.ts`, `lib/markdown.ts` | The RSS feed (full posts) and the plain-markdown twins                           |
 | `components/`              | Theme toggle, copy-email button, live project preview, blog pieces, MDX components     |
 | `public/`                  | Portrait and `Resume.pdf`                                                              |
-| `public/sidedock/`         | The sidedock landing page, a copy made by `node scripts/sync-sidedock.mjs <sidedock>/site/index.html`. Served here at `/sidedock/` and, through its own CloudFront distribution (origin path `/sidedock`), at `sidedock.vootlachaitanya.com` |
+| `public/sidedock/`         | The sidedock landing page, a copy made by `node scripts/sync-sidedock.mjs <sidedock>/site/index.html` (which adds the canonical link, credit, links and this site's analytics beacon; do not edit the copy). Served here at `/sidedock/` and, through its own CloudFront distribution (origin path `/sidedock`), at `sidedock.vootlachaitanya.com`. `n.txt` is the beacon file for the subdomain, a copy of `public/n.txt` |
 | `resume/resume.tex`        | Source of the resume. Self-contained LaTeX; `npm run resume` needs Tectonic, or use Overleaf |
 | `legacy/`                  | The 2022 version of the site, kept for reference. Not built or deployed.               |
 
@@ -90,8 +90,11 @@ Start with a paragraph. The title is the page's only h1, so headings in the post
   per page view and once per click on an element with `data-event` (its `data-event-*` attributes go
   along), so the logs separate people running the page from bots. `npm run stats` (or
   `npm run stats -- --days 30`) downloads the logs and prints visitors, pages, referrers, clicks, bots,
-  AI agents and Markdown-twin fetches. It also reads the sidedock landing page's logs (`cf-sidedock/`,
-  a second distribution with no beacon) and prints its page fetches by browsers. Add `--json <file>` to also write the numbers as JSON; that file
+  AI agents and Markdown-twin fetches. The sidedock landing page carries the same beacon, added by
+  `scripts/sync-sidedock.mjs`, with clicks on its prompt copy button, repository links, demo controls,
+  theme toggle and navigation. `npm run stats` reads its subdomain's logs (`cf-sidedock/`) and its
+  `/sidedock/` views in the main logs, and prints them in their own section with the same tables,
+  page fetches by browsers that sent no view, and the bots. Add `--json <file>` to also write the numbers as JSON; that file
   feeds the private traffic dashboard on claude.ai. Open any page with `?notrack=1` to stop counting
   your own browser, and `?notrack=0` to start again.
 - **Sharing**: tag links you post so visits can be told apart, e.g. for LinkedIn
