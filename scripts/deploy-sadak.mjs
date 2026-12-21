@@ -22,6 +22,7 @@ import { beaconTag } from "./beacon.mjs";
 
 const HOST = "sadak.vootlachaitanya.com";
 const BUCKET = process.env.SADAK_BUCKET ?? "sadak-vootlachaitanya-com-site";
+const DISTRIBUTION = process.env.SADAK_DISTRIBUTION ?? "E2E5Q1FBRBCSMC";
 const PAGES = ["index.html", "viewer/index.html", "methodology/index.html"];
 // Never publish these: private review notes, flagged moments, source maps, benches.
 const PRIVATE = /(^|\/)(review\.json|flags(\.json|\/)|recordings\/|_bench|node_modules\/|\.git|\.env)|\.map$/;
@@ -118,9 +119,6 @@ for (const [key, list] of [...groups].sort(([x], [y]) => (x < y ? -1 : 1))) {
 if (dryRun) {
   console.log("Dry run finished. Nothing was uploaded and the CDN was left alone.");
 } else {
-  const id = aws("cloudfront", "list-distributions", "--query",
-    `DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${HOST}')].Id | [0]`, "--output", "text").trim();
-  if (!id || id === "None") fail(`uploaded, but found no CloudFront distribution for ${HOST} to refresh`);
-  const invalidation = aws("cloudfront", "create-invalidation", "--distribution-id", id, "--paths", "/*", "--query", "Invalidation.Id", "--output", "text").trim();
-  console.log(`Uploaded. CloudFront invalidation ${invalidation} started on ${id}.`);
+  const invalidation = aws("cloudfront", "create-invalidation", "--distribution-id", DISTRIBUTION, "--paths", "/*", "--query", "Invalidation.Id", "--output", "text").trim();
+  console.log(`Uploaded. CloudFront invalidation ${invalidation} started on ${DISTRIBUTION}.`);
 }
