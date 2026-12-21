@@ -103,7 +103,7 @@ for (const f of all) {
   const cache =
     assets && f.startsWith(`${assets}/`)
       ? "public, max-age=31536000, immutable"
-      : ext === ".html" || ext === ".txt"
+      : [".html", ".txt", ".json"].includes(ext)
         ? "public, max-age=60, s-maxage=300"
         : "public, max-age=300, s-maxage=86400";
   const key = `${ext === ".html" ? 1 : 0}|${ext}|${cache}`;
