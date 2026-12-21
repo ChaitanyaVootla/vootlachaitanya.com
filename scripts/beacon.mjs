@@ -1,10 +1,10 @@
-// The first-party page-view beacon for pages that are built outside this site
-// and served by it: the sidedock landing page (scripts/sync-sidedock.mjs) and
-// Sadak (scripts/deploy-sadak.mjs). Everything from rnd() to view() is the
-// portfolio's script in app/layout.tsx, unchanged except that more than one host
-// is allowed; change the two together. Only the click handler differs: it picks
-// elements by selector instead of by data-event, and sends the same fields (e,
-// and x_* for the details).
+// The first-party page-view beacon for a page that is built outside this site and
+// served by it: the sidedock landing page (scripts/sync-sidedock.mjs). Sadak's
+// repository has a copy in tools/deploy/beacon.mjs. Everything from rnd() to view()
+// is the portfolio's script in app/layout.tsx, unchanged except that more than one
+// host is allowed; change them together. Only the click handler differs: it picks
+// elements by selector instead of by data-event, and sends the same fields (e, and
+// x_* for the details).
 export const BEACON_PATH = "/n.txt";
 
 // hosts    host names the beacon runs on; anywhere else it does nothing
