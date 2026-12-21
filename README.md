@@ -41,6 +41,8 @@ npm run dev        # http://localhost:3000
 | `components/`              | Theme toggle, copy-email button, live project preview, blog pieces, MDX components     |
 | `public/`                  | Portrait and `Resume.pdf`                                                              |
 | `public/sidedock/`         | The sidedock landing page, a copy made by `node scripts/sync-sidedock.mjs <sidedock>/site/index.html` (which adds the canonical link, credit, links and this site's analytics beacon; do not edit the copy). Served here at `/sidedock/` and, through its own CloudFront distribution (origin path `/sidedock`), at `sidedock.vootlachaitanya.com`. `n.txt` is the beacon file for the subdomain, a copy of `public/n.txt` |
+| `scripts/deploy-sadak.mjs` | Publishes a built copy of Sadak (its own repository) to `sadak.vootlachaitanya.com`: see "Sadak" under Deploying |
+| `scripts/beacon.mjs`       | The page-view beacon added to pages built elsewhere (sidedock, Sadak); keep it in step with `app/layout.tsx` |
 | `resume/resume.tex`        | Source of the resume. Self-contained LaTeX; `npm run resume` needs Tectonic, or use Overleaf |
 | `legacy/`                  | The 2022 version of the site, kept for reference. Not built or deployed.               |
 
@@ -132,6 +134,20 @@ Pass `--prune` to remove everything that is not in the current build:
 ```bash
 npm run deploy -- --prune
 ```
+
+### Sadak
+
+[sadak.vootlachaitanya.com](https://sadak.vootlachaitanya.com) is a static build made in the Sadak repository. It has
+its own private bucket, `sadak-vootlachaitanya-com-site`, and its own CloudFront distribution, which shares this
+site's `vootla-rewrite-index` function and logs under `cf-sadak/`. Deploying this site does not touch it.
+
+```bash
+node scripts/deploy-sadak.mjs <built folder> --assets <hashed folder> --dry-run
+node scripts/deploy-sadak.mjs <built folder> --assets <hashed folder>
+```
+
+The script adds the page-view beacon, refuses a build that contains private review notes, uploads and refreshes
+CloudFront. `npm run stats` does not read the `cf-sadak/` logs yet.
 
 Pushing to GitHub only runs a build check. To let GitHub deploy on every push to `main`,
 add `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as repository secrets and set the
