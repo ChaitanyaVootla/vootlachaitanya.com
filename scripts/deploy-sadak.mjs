@@ -107,7 +107,8 @@ for (const f of all) {
       : [".html", ".txt", ".json"].includes(ext)
         ? "public, max-age=60, s-maxage=300"
         : "public, max-age=300, s-maxage=86400";
-  const key = `${ext === ".html" ? 1 : 0}|${ext}|${cache}`;
+  // Hashed assets, then the data files that name them, then the pages.
+  const key = `${assets && f.startsWith(`${assets}/`) ? 0 : ext === ".html" ? 2 : 1}|${ext}|${cache}`;
   groups.set(key, [...(groups.get(key) ?? []), f]);
 }
 for (const [key, list] of [...groups].sort(([x], [y]) => (x < y ? -1 : 1))) {
