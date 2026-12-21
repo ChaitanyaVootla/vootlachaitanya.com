@@ -162,8 +162,8 @@ export const agents = {
 
 export const projects = {
   eyebrow: "Projects",
-  heading: "One at work, four after hours.",
-  lede: "Cue is what I build at Faeth, and the largest thing here. The rest are evenings: TheMovieBrowser is the one I use every week, and the newer ones were designed for agents from the start. In Kosh an agent can read my portfolio but never trade, and in Pramāṇa every edit it makes is a proposal that gets reviewed and logged before anything changes. sidedock is the newest, an early beta: a kit that lets any app's signed-in users bring their own agent.",
+  heading: "One at work, five after hours.",
+  lede: "Cue is what I build at Faeth, and the largest thing here. The rest are evenings: TheMovieBrowser is the one I use every week, and the newer ones were designed for agents from the start. In Kosh an agent can read my portfolio but never trade, and in Pramāṇa every edit it makes is a proposal that gets reviewed and logged before anything changes. sidedock, an early beta, is a kit that lets any app's signed-in users bring their own agent. Sadak is the newest and the odd one out: no agents, just Indian traffic, simulated in your browser.",
   // Built at Faeth as part of the day job. Draft copy: keep it free of numbers,
   // dates and security specifics, and don't call it open source until it is.
   lead: {
@@ -269,6 +269,29 @@ export const projects = {
       // access. When it opens, update the status above and drop repoPrivate in
       // scripts/sync-sidedock.mjs.
       source: "https://github.com/ChaitanyaVootla/sidedock" as string | null,
+    },
+    {
+      name: "Sadak",
+      tagline: "Traffic simulation for Indian roads",
+      // A real frame from the viewer. The app is built and deployed from its own
+      // repository, not with this site.
+      shot: {
+        src: "/images/shots/sadak",
+        alt: "Sadak viewer: a signalised crossing in an Indian town with autos, two-wheelers, cars and a pedestrian. An auto is selected, and a panel shows its speed, frustration and time waited; traffic numbers sit at the top left and a timeline of incidents along the bottom",
+        caption: "A signalised crossing in the viewer",
+      },
+      status: "Live, runs in your browser",
+      body: "Drivers here do not keep to lanes. Each one looks for a gap, with its own reaction time, patience and nerve, so bikes filter, autos cut in and junctions knot up and untangle by themselves. Pick a road, watch it in 3D, then sit in any driver's seat, or change how people drive and run it again.",
+      capabilities: [
+        "14 scenarios, from a signalised crossing to a chowk with no lines or signals",
+        "Ten vehicle types and pedestrians, all modelled in code",
+        "Near misses, hard braking and bumps marked on the road and the timeline",
+        "The same run number always gives the same traffic, and any run can be saved as a vertical video",
+      ],
+      stack: ["JavaScript", "three.js", "WebGL"],
+      link: { href: "https://sadak.vootlachaitanya.com", label: "sadak.vootlachaitanya.com", note: "open to everyone" },
+      // Private repo. Set to the GitHub URL if it is ever made public.
+      source: null as string | null,
     },
   ],
 } as const;
