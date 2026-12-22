@@ -142,7 +142,7 @@ site's `vootla-rewrite-index` function and logs under `cf-sadak/`. Deploying thi
 
 Every push to `main` in the Sadak repository builds and deploys it with GitHub Actions, which signs in to AWS as
 the role `sadak-github-deploy` (no stored keys; it can only upload to that bucket and refresh that distribution). The
-script is `tools/deploy/deploy.mjs` there. `npm run stats` does not read the `cf-sadak/` logs yet.
+script is `tools/deploy/deploy.mjs` there. `npm run stats` reads the `cf-sadak/` logs and prints Sadak in its own section.
 
 Pushing to GitHub only runs a build check. To let GitHub deploy on every push to `main`,
 add `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as repository secrets and set the

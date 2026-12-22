@@ -32,20 +32,27 @@
 // are printed in their own section, kept out of the main site's numbers. That
 // section also counts page fetches by browsers that sent no view (all of them,
 // before the beacon was added) and the bots that hit the subdomain.
-import { execFileSync } from "node:child_process";
+//
+// Sadak (sadak.vootlachaitanya.com, logs under cf-sadak/, copied to
+// ./.stats/logs-sadak) is deployed from its own repository with the same beacon.
+// It gets a section of the same shape.
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 
 const BUCKET = process.env.STATS_BUCKET ?? "vootlachaitanya-com-cf-logs-620733889764";
 const PREFIX = "cf/";
 const SIDEDOCK_PREFIX = "cf-sidedock/";
+const SADAK_PREFIX = "cf-sadak/";
 const BEACON = "/n.txt";
 const MAX_READ_SECONDS = 1800; // a tab left open longer counts as 30 minutes
 const root = join(import.meta.dirname, "..");
 const cache = join(root, ".stats", "logs");
 const sidedockCache = join(root, ".stats", "logs-sidedock");
+const sadakCache = join(root, ".stats", "logs-sadak");
 const tzCountry = JSON.parse(readFileSync(join(import.meta.dirname, "data", "tz-countries.json"), "utf8")).zones;
 
 // ---------- arguments ----------
@@ -65,16 +72,20 @@ const inWindow = new Set(dates);
 // ---------- download ----------
 mkdirSync(cache, { recursive: true });
 mkdirSync(sidedockCache, { recursive: true });
+mkdirSync(sadakCache, { recursive: true });
 if (!flag("--no-sync")) {
   const include = dates.flatMap((d) => ["--include", `*.${d}-*`]);
   try {
-    for (const [prefix, dir] of [[PREFIX, cache], [SIDEDOCK_PREFIX, sidedockCache]]) {
-      execFileSync("aws", ["s3", "sync", `s3://${BUCKET}/${prefix}`, dir, "--only-show-errors", "--exclude", "*", ...include], {
-        stdio: "inherit",
-        shell: process.platform === "win32",
-      });
-    }
-  } catch {
+    const run = promisify(execFile);
+    await Promise.all(
+      [[PREFIX, cache], [SIDEDOCK_PREFIX, sidedockCache], [SADAK_PREFIX, sadakCache]].map(([prefix, dir]) =>
+        run("aws", ["s3", "sync", `s3://${BUCKET}/${prefix}`, dir, "--only-show-errors", "--exclude", "*", ...include], {
+          shell: process.platform === "win32",
+        }),
+      ),
+    );
+  } catch (error) {
+    if (error.stderr) console.error(error.stderr.trim());
     console.error("Could not download the logs. Check the AWS credentials, or run with --no-sync.");
     process.exit(1);
   }
@@ -255,6 +266,8 @@ const rows = [];
 const fileCount = readLogs(cache, rows);
 const sidedockRows = [];
 const sidedockFileCount = readLogs(sidedockCache, sidedockRows);
+const sadakRows = [];
+const sadakFileCount = readLogs(sadakCache, sadakRows);
 
 // ---------- helpers ----------
 const bump = (map, key, n = 1) => map.set(key, (map.get(key) ?? 0) + n);
@@ -296,7 +309,7 @@ for (const file of readdirSync(join(root, "content", "blog"))) {
 }
 
 // ---------- people (beacon) ----------
-// The same pipeline serves the main site and the sidedock landing page: each
+// The same pipeline serves the main site, the sidedock landing page and Sadak: each
 // gets its own set of beacon requests, and the functions below turn a set into
 // views, read time, clicks and the tables.
 const beaconQuery = (r) => {
@@ -426,6 +439,7 @@ for (const r of rows) {
   (isSidedockPath(q.p) ? sidedockBeacons : mainBeacons).push({ r, q, host: "vootlachaitanya.com" });
 }
 for (const r of sidedockRows) if (isBeacon(r)) sidedockBeacons.push({ r, q: beaconQuery(r), host: "sidedock.vootlachaitanya.com" });
+const sadakBeacons = sadakRows.filter(isBeacon).map((r) => ({ r, q: beaconQuery(r) }));
 
 const main = collectPeople(mainBeacons);
 const pageViews = main.views;
@@ -530,50 +544,73 @@ const summary = {
   generatedAt: new Date().toISOString(),
 };
 
-// ---------- the sidedock landing page ----------
-// Views come from its beacon on both addresses; pages are named with the host
-// so the two addresses stay apart. Page fetches by browsers count fetches of
-// the page itself on both addresses (the only measure before the beacon).
-const sd = collectPeople(sidedockBeacons, (b) => `${b.host}${b.q.p || "/"}`);
-const sdPageRows = [
-  ...sidedockRows.filter((r) => r.family === "Person" && isPage(r)),
-  ...rows.filter((r) => r.family === "Person" && isPage(r) && isSidedockPath(r.path)),
-];
-const sdFirstDate = [...sidedockRows, ...sd.views].reduce((min, r) => (r.date < min ? r.date : min), today);
-const sdDates = dates.filter((d) => d >= sdFirstDate);
-const sdTables = peopleTables(sd, sdDates);
-const sdSilent = silentOf(sdPageRows, sd.viewers);
-// Referrers as the browser sent them with the page fetch (the Referer header).
-const sdFetchRefMap = new Map();
-for (const r of sdPageRows) {
-  const host = r.referer.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
-  if (host && host !== "sidedock.vootlachaitanya.com") bump(sdFetchRefMap, host);
-}
-const sdBotMap = new Map();
-for (const r of sidedockRows) if (r.family !== "Person") bump(sdBotMap, `${r.family}|${nameOf(r.ua)}`);
-const sidedock = {
-  summary: {
-    from: sdDates[0] ?? today,
-    to: today,
-    ...peopleSummary(sd),
-    pageFetches: sdPageRows.length,
-    pageFetchBrowsers: new Set(sdPageRows.map(visitor)).size,
-    pageFetchesWithoutView: sdSilent.length,
-    requests: sidedockRows.length,
-    botRequests: sidedockRows.filter((r) => r.family !== "Person").length,
-    logFiles: sidedockFileCount,
-  },
-  ...sdTables,
-  daily: sdTables.daily.map((d) => {
-    const day = sdPageRows.filter((r) => r.date === d.date);
-    return { ...d, pageFetches: day.length, pageFetchBrowsers: new Set(day.map(visitor)).size };
-  }),
-  fetchReferrers: [...sdFetchRefMap].map(([referrer, pageFetches]) => ({ referrer, pageFetches })).sort(desc("pageFetches")).slice(0, 15),
-  crawlers: [...sdBotMap]
-    .map(([key, requests]) => ({ type: key.split("|")[0], name: key.split("|")[1], requests }))
-    .sort(desc("requests"))
-    .slice(0, 15),
+// ---------- the subdomains ----------
+// The numbers for one subdomain: its people, the fetches of its pages by
+// browsers, and the bots. siteRows are the requests its own distribution logged.
+const subdomainStats = ({ host, people, siteRows, pageRows, files }) => {
+  const firstDate = [...siteRows, ...people.views].reduce((min, r) => (r.date < min ? r.date : min), today);
+  const siteDates = dates.filter((d) => d >= firstDate);
+  const tables = peopleTables(people, siteDates);
+  const silentRows = silentOf(pageRows, people.viewers);
+  // Referrers as the browser sent them with the page fetch (the Referer header).
+  const fetchRefMap = new Map();
+  for (const r of pageRows) {
+    const from = r.referer.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
+    if (from && from !== host) bump(fetchRefMap, from);
+  }
+  const siteBotMap = new Map();
+  for (const r of siteRows) if (r.family !== "Person") bump(siteBotMap, `${r.family}|${nameOf(r.ua)}`);
+  const stats = {
+    summary: {
+      from: siteDates[0] ?? today,
+      to: today,
+      ...peopleSummary(people),
+      pageFetches: pageRows.length,
+      pageFetchBrowsers: new Set(pageRows.map(visitor)).size,
+      pageFetchesWithoutView: silentRows.length,
+      requests: siteRows.length,
+      botRequests: siteRows.filter((r) => r.family !== "Person").length,
+      logFiles: files,
+    },
+    ...tables,
+    daily: tables.daily.map((d) => {
+      const day = pageRows.filter((r) => r.date === d.date);
+      return { ...d, pageFetches: day.length, pageFetchBrowsers: new Set(day.map(visitor)).size };
+    }),
+    fetchReferrers: [...fetchRefMap].map(([referrer, pageFetches]) => ({ referrer, pageFetches })).sort(desc("pageFetches")).slice(0, 15),
+    crawlers: [...siteBotMap]
+      .map(([key, requests]) => ({ type: key.split("|")[0], name: key.split("|")[1], requests }))
+      .sort(desc("requests"))
+      .slice(0, 15),
+  };
+  return { stats, silentBrowsers: new Set(silentRows.map(visitor)).size };
 };
+
+// The sidedock landing page. Views come from its beacon on both addresses; pages
+// are named with the host so the two addresses stay apart. Page fetches by
+// browsers count fetches of the page itself on both addresses (the only measure
+// before the beacon).
+const { stats: sidedock, silentBrowsers: sidedockSilent } = subdomainStats({
+  host: "sidedock.vootlachaitanya.com",
+  people: collectPeople(sidedockBeacons, (b) => `${b.host}${b.q.p || "/"}`),
+  siteRows: sidedockRows,
+  pageRows: [
+    ...sidedockRows.filter((r) => r.family === "Person" && isPage(r)),
+    ...rows.filter((r) => r.family === "Person" && isPage(r) && isSidedockPath(r.path)),
+  ],
+  files: sidedockFileCount,
+});
+
+// Sadak. Its pages are linked without a trailing slash (/viewer), which isPage
+// does not count, so they are matched by name.
+const isSadakPage = (r) => r.method === "GET" && (r.status === 200 || r.status === 304) && /^\/((viewer|methodology)(\/|\/index\.html)?|index\.html)?$/.test(r.path);
+const { stats: sadak, silentBrowsers: sadakSilent } = subdomainStats({
+  host: "sadak.vootlachaitanya.com",
+  people: collectPeople(sadakBeacons),
+  siteRows: sadakRows,
+  pageRows: sadakRows.filter((r) => r.family === "Person" && isSadakPage(r)),
+  files: sadakFileCount,
+});
 
 // ---------- JSON for the dashboard ----------
 if (jsonOut) {
@@ -605,6 +642,7 @@ if (jsonOut) {
     statuses,
     notFound,
     sidedock,
+    sadak,
   };
   writeFileSync(jsonOut, JSON.stringify(out));
   console.log(`Wrote ${jsonOut}`);
@@ -642,23 +680,30 @@ const printPeople = (s, t) => {
   console.log("\n  Clicks");
   table(["Event", "Detail", "Clicks"], t.clicks.slice(0, 25).map((c) => [c.event, c.detail, c.clicks]));
 };
-const printSidedock = () => {
-  const s = sidedock.summary;
-  console.log("\nSIDEDOCK LANDING PAGE  (sidedock.vootlachaitanya.com and vootlachaitanya.com/sidedock/: page views sent by the page itself, bots removed)");
-  printPeople(s, sidedock);
+const printSubdomain = (heading, site, silentBrowsers, note = "") => {
+  const s = site.summary;
+  console.log(`\n${heading}`);
+  printPeople(s, site);
   console.log("\n  Referrers");
-  table(["Referrer", "Views", "Visitors"], sidedock.referrers.slice(0, 15).map((r) => [r.referrer, r.views, r.visitors]));
+  table(["Referrer", "Views", "Visitors"], site.referrers.slice(0, 15).map((r) => [r.referrer, r.views, r.visitors]));
   console.log("\n  Page fetches by browsers that sent no page view");
-  console.log(`  ${s.pageFetchesWithoutView} of ${s.pageFetches} page fetches, from ${new Set(sdSilent.map(visitor)).size} browsers (fetches before the beacon was added count here).`);
-  table(["Day", "Page fetches", "Browsers"], sidedock.daily.filter((d) => d.pageFetches).map((d) => [d.date, d.pageFetches, d.pageFetchBrowsers]));
+  console.log(`  ${s.pageFetchesWithoutView} of ${s.pageFetches} page fetches, from ${silentBrowsers} browsers${note}.`);
+  table(["Day", "Page fetches", "Browsers"], site.daily.filter((d) => d.pageFetches).map((d) => [d.date, d.pageFetches, d.pageFetchBrowsers]));
   console.log("\n  Referrers sent with page fetches (the Referer header)");
-  table(["Referrer", "Page fetches"], sidedock.fetchReferrers.map((r) => [r.referrer, r.pageFetches]));
-  console.log(`\n  Crawlers, agents and tools  (${s.botRequests} of ${s.requests} requests to the subdomain, ${sidedockFileCount} log files)`);
-  table(["Type", "Name", "Requests"], sidedock.crawlers.map((b) => [b.type, b.name, b.requests]));
+  table(["Referrer", "Page fetches"], site.fetchReferrers.map((r) => [r.referrer, r.pageFetches]));
+  console.log(`\n  Crawlers, agents and tools  (${s.botRequests} of ${s.requests} requests to the subdomain, ${s.logFiles} log files)`);
+  table(["Type", "Name", "Requests"], site.crawlers.map((b) => [b.type, b.name, b.requests]));
+};
+const printSubdomains = () => {
+  if (sidedockRows.length || rows.length)
+    printSubdomain("SIDEDOCK LANDING PAGE  (sidedock.vootlachaitanya.com and vootlachaitanya.com/sidedock/: page views sent by the page itself, bots removed)",
+      sidedock, sidedockSilent, " (fetches before the beacon was added count here)");
+  if (sadakRows.length || rows.length)
+    printSubdomain("SADAK  (sadak.vootlachaitanya.com: page views sent by the page itself, bots removed)", sadak, sadakSilent);
 };
 if (!rows.length) {
   console.log("\nNo requests in this window yet. CloudFront delivers logs a few minutes to an hour after the requests.");
-  if (sidedockRows.length) printSidedock();
+  printSubdomains();
   process.exit(0);
 }
 
@@ -680,7 +725,7 @@ table(
   crawlers.slice(0, 30).map((b) => [b.type, b.name, b.requests, b.pages, b.md, b.llms, b.rss, b.sitemap]),
 );
 
-printSidedock();
+printSubdomains();
 
 console.log("\nCDN");
 console.log(`  ${summary.mbServed} MB served, cache hits ${summary.cacheHitPct ?? "-"}%, page response median ${summary.pageMsMedian ?? "-"} ms, p95 ${summary.pageMsP95 ?? "-"} ms`);
