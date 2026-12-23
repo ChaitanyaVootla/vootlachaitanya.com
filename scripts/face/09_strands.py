@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 from raster import draw, normals, tris
 
 P = lambda n: os.path.join(sys.argv[1], n)
-rng = np.random.default_rng(11)
+rng, comb = np.random.default_rng(11), np.random.default_rng(5)
 d, NV = np.load(P("ict.npz")), 11248
 v, q = np.load(P("fit.npz"))["base"].astype(np.float64), d["quads"]
 T, _ = tris(q[(np.where(q < 0, 0, q) < NV).all(1)])
@@ -44,9 +44,10 @@ def zones(p):
     return smooth(y, 8.2, 11.6), smooth(z, 4.0, 7.6) * smooth(y, 7.6, 9.2), smooth(-z, 1.5, 6)
 
 
-def field(p, m):
-    """Which way hair lies: outward from the crown with a slight turn; off the parting, down to his right or across and forward to his left."""
-    far = smooth(beyond(p), -.3, .3)[:, None]
+def field(p, m, over=0.):
+    """Which way hair lies: outward from the crown with a slight turn; off the parting, down to his right or across and forward to his left.
+    over: how far (cm) short of the parting a lock may start and still be combed across it."""
+    far = smooth(beyond(p) + over, -.3, .3)[:, None]
     top, front, back = (k[:, None] for k in zones(p))
     out = p - CROWN
     out = flat(out, m)
@@ -95,19 +96,23 @@ def scatter(w, k):
 
 
 near_skin = cKDTree(v[:NV])
-M = 16
+M, OVER = 16, 3.7
 
 
 def groom(root, m, level=None, flow=None, long=1., curl=1.):
     """Walk each lock along its direction while it climbs to its own height in the pile, then wind it into a loose curl."""
     k = len(root)
-    tidy = smooth(-beyond(root), -.1, 1.1) * smooth(root[:, 2], -6, -2)      # the short side of the parting is combed down, close to the head
+    # Hair rooted just short of the parting is combed over it, the nearest almost always, so no bare line shows.
+    over = OVER * smooth(root[:, 2], .5, 4) * comb.random(k) ** .25
+    tidy = smooth(-beyond(root) - over, -.1, 1.1) * smooth(root[:, 2], -6, -2)      # the short side of the parting is combed down, close to the head
     L = length(root) * rng.uniform(.88, 1.08, k) * long * (1 + .10 * tidy)
     level = rng.uniform(.34, 1.0, k) ** .8 * (1 - tidy) + rng.uniform(.58, .86, k) * tidy if level is None else level
     top, front, _ = zones(root)
     lie = np.maximum(top, front)
+    crossing = smooth(beyond(root) + over, -.3, .3) * smooth(-beyond(root), -.6, .4) * smooth(root[:, 2], .5, 4)
+    level = level * (1 - crossing) + (.62 + .26 * comb.random(k)) * crossing
     step = L / (M - 1) * .86
-    way = lambda p, mm: flat(field(p, mm) if flow is None else flow(p), mm)
+    way = lambda p, mm: flat(field(p, mm, over) if flow is None else flow(p), mm)
     p, pts, hs = root.copy(), [root.copy()], [np.zeros(k)]
     go = unit(m * ((.38 + .22 * lie) * (1 - .25 * parting(root)) * (1 - .35 * tidy))[:, None] + way(root, m))
     for j in range(1, M):
@@ -128,7 +133,7 @@ def groom(root, m, level=None, flow=None, long=1., curl=1.):
     turn = rng.uniform(8.5, 14.0, k)[:, None]                           # cm per turn
     hand = np.where(slow(root, 8, 1.4) + rng.normal(0, .22, k) > 0, 1, -1)[:, None]
     phase = (2.4 * slow(root, 9, 1.3) + rng.normal(0, .48, k))[:, None]
-    wide = (rng.uniform(.26, .78, k) * (.35 + .65 * lie) * curl * (1 - .84 * tidy) * (1 - .55 * np.exp(-(beyond(root) / 1.6) ** 2)))[:, None] * smooth(s, .2, 2.6) * (1 + .5 * smooth(s / L[:, None], .5, 1))
+    wide = (rng.uniform(.26, .78, k) * (.35 + .65 * lie) * curl * (1 - .84 * tidy) * (1 - .7 * crossing) * (1 - .55 * np.exp(-(beyond(root) / 1.6) ** 2)))[:, None] * smooth(s, .2, 2.6) * (1 + .5 * smooth(s / L[:, None], .5, 1))
     a = hand * 6.283 * s / turn + phase
     round_ = (rng.uniform(.25, .9, k) * (1.15 - .6 * level))[:, None]                            # from a flat wave to a full coil
     X = X + across * (np.cos(a) * wide - np.cos(phase) * wide)[..., None] + up * (np.sin(a) * wide * round_)[..., None]
@@ -168,7 +173,8 @@ pick[give] = len(G) + np.repeat(np.arange(len(loose)), count)
 cr[give] = np.repeat(r[loose], count, 0) + rng.normal(0, .15, (len(give), 3))
 G, Hh = np.concatenate([G, F]), np.concatenate([Hh, Fh])
 np.savez(P("scalp.npz"), guides=G.astype(np.float32), height=np.clip(Hh, 0, 1.3).astype(np.float32), roots=cr.astype(np.float32), pick=pick.astype(np.uint16), seed=rng.random((K, 2)).astype(np.float32))
-np.save(P("scalpmask.npy"), smooth(above(v[:NV]), .1, 1.9).astype(np.float32))
+turning = np.exp(-((beyond(v[:NV]) + OVER * .85) / 1.6) ** 2) * smooth(v[:NV, 2], .5, 4)               # the scalp is as dark where the combing turns as deeper in the hair
+np.save(P("scalpmask.npy"), smooth(above(v[:NV]), .1, 1.9 - 1.1 * turning).astype(np.float32))
 print("locks", len(G), "hairs", K, "skull top", v[:NV, 1].max().round(1), "hair top", np.percentile(G[..., 1], 99.8).round(1), "widest", np.percentile(np.abs(G[..., 0]), 99.8).round(1))
 
 # ---------------------------------------------------------------- short hair, placed through the texture masks
