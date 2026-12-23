@@ -38,8 +38,12 @@ npm run dev        # http://localhost:3000
 | `lib/blog.ts`              | Reads posts and frontmatter, drafts, reading time, sorting                             |
 | `lib/mdx.ts`               | Compiles a post: GitHub-flavoured markdown, heading ids, syntax highlighting           |
 | `lib/feed.ts`, `lib/markdown.ts` | The RSS feed (full posts) and the plain-markdown twins                           |
-| `components/`              | Theme toggle, copy-email button, live project preview, blog pieces, MDX components     |
+| `lib/head/`                | The 3D head: renderer and shaders (`engine.ts`, `shaders.ts`), the light for each theme and project (`lights.ts`), blinks and gaze (`life.ts`), lip sync (`speech.ts`), and where he stands on the page (`stage.ts`) |
+| `components/`              | The projects at the top of the home page (`screens.tsx`), the head with its captions and buttons (`narrator.tsx`), clips (`reel.tsx`), theme toggle, copy-email button, live project preview, blog pieces, MDX components     |
 | `public/`                  | Portrait and `Resume.pdf`                                                              |
+| `public/head/`             | What the head needs in the browser: `head.bin`, skin and jacket textures, `jacket.glb`, two still pictures for browsers without WebGL, and `voice/`. Made by `scripts/face/`; do not edit by hand |
+| `public/media/`            | Clips and stills of the projects. `back.mp4` is one slow shot that loops in the hero, sharp but for the left side, behind the words; `back.webp` is its first frame                                                     |
+| `scripts/face/`            | How the head was made: fitting, skin, hair, jacket, voice. Needs Python, Blender for the jacket, and reference photos that are not in this repository. `voice.py` holds the spoken lines and can use real recordings (`--recordings`). `said` in `app/page.tsx` names the word that brings up each project in the introduction; keep the two in step |
 | `public/sidedock/`         | The sidedock landing page, a copy made by `node scripts/sync-sidedock.mjs <sidedock>/site/index.html` (which adds the canonical link, credit, links and this site's analytics beacon; do not edit the copy). Served here at `/sidedock/` and, through its own CloudFront distribution (origin path `/sidedock`), at `sidedock.vootlachaitanya.com`. `n.txt` is the beacon file for the subdomain, a copy of `public/n.txt` |
 | `scripts/beacon.mjs`       | The page-view beacon added to the sidedock page. Sadak's repository has its own copy; keep all in step with `app/layout.tsx` |
 | `resume/resume.tex`        | Source of the resume. Self-contained LaTeX; `npm run resume` needs Tectonic, or use Overleaf |
@@ -79,8 +83,8 @@ Start with a paragraph. The title is the page's only h1, so headings in the post
   sequence in `<g className="flow__step" style={{ "--i": 0 }}>` (up to eight) to light them in turn. All of it
   stops for readers who ask for reduced motion.
   `content/blog/writing-kit.mdx` is a draft that uses every one of them; it is there for checking the design.
-- **Where a post shows up**: the newest one is announced at the top of the home page, the newest three
-  are listed in its first section, and a post that names `projects` is linked from those project entries.
+- **Where a post shows up**: the newest one is announced at the top of the home page and leads its blog
+  section, with the two before it beside it. A post that names `projects` is linked from those project entries.
 - **Every post gets**: `/blog/<slug>/` with article metadata and `BlogPosting` JSON-LD, a share image at
   `/blog/<slug>/og.png`, a markdown twin at `/blog/<slug>/index.md`, an entry in `/blog/rss.xml` (in
   full), `sitemap.xml`, `llms.txt` and `llms-full.txt`, and a spot in "Latest writing" on the home page.

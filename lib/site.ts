@@ -48,13 +48,6 @@ export const site = {
   analytics: { path: "/n.txt" },
 } as const;
 
-export const facts = [
-  { value: "10+", label: "Years writing software" },
-  { value: "Agents", label: "What I build" },
-  { value: "Clinical trials", label: "Where they run" },
-  { value: "Product systems", label: "Where I’m strongest" },
-] as const;
-
 export const focus = {
   eyebrow: "What I work on",
   heading: "One job, three layers.",
@@ -162,11 +155,14 @@ export const agents = {
 
 export const projects = {
   eyebrow: "Projects",
-  heading: "One at work, five after hours.",
-  lede: "Cue is what I build at Faeth, and the largest thing here. The rest are evenings: TheMovieBrowser is the one I use every week, and the newer ones were designed for agents from the start. In Kosh an agent can read my portfolio but never trade, and in Pramāṇa every edit it makes is a proposal that gets reviewed and logged before anything changes. sidedock, an early beta, is a kit that lets any app's signed-in users bring their own agent. Sadak is the newest and the odd one out: no agents, just Indian traffic, simulated in your browser.",
+  heading: "One at work, six after hours.",
+  lede: "Cue is what I build at Faeth, and the largest thing here. The rest are evenings: a desert chase, Indian traffic, films, investing, history, and a way for any app’s users to bring their own agent.",
   // Built at Faeth as part of the day job. Draft copy: keep it free of numbers,
   // dates and security specifics, and don't call it open source until it is.
+  // Each project has an id (its anchor, its recorded line and its light in lib/head/lights.ts) and one line for the index.
   lead: {
+    id: "cue",
+    short: "A work system for the whole team",
     name: "Cue",
     tagline: "An autonomous work system for the whole team",
     // Cue's public landing page, captured in its dark theme.
@@ -188,6 +184,8 @@ export const projects = {
     source: null as string | null,
   },
   featured: {
+    id: "moviebrowser",
+    short: "Finding something to watch",
     name: "TheMovieBrowser.com",
     status: "Still adding things",
     body: "Started as something to scratch my own itch around finding things to watch. Now it is movie and TV discovery with ratings from multiple sources, watch links, watchlists, custom filters, and recs backed by embeddings + vector search.",
@@ -204,6 +202,38 @@ export const projects = {
   },
   others: [
     {
+      id: "warhaul",
+      short: "A desert chase for ten players",
+      name: "Warhaul",
+      fresh: true,
+      tagline: "Five crew drive a war rig across the desert. Five raiders try to stop it.",
+      // Rendered in the game's own engine from staged scenes with a free camera, so call it in-engine footage, not gameplay.
+      reel: {
+        src: "/media/warhaul/reel.mp4",
+        poster: "/media/warhaul/poster.webp",
+        label: "Warhaul in-engine footage: a rusted war rig crosses a cracked desert with a storm wall behind it, a biker leaps aboard, and an interceptor blows up",
+        caption: "In-engine footage",
+        clips: [
+          { src: "/media/warhaul/leap.mp4", label: "A raider leaps from a motorbike onto the deck of the rig, in slow motion", caption: "Leaping aboard" },
+          { src: "/media/warhaul/fire.mp4", label: "A buggy burns on the desert floor against a low sun", caption: "What is left of a buggy" },
+        ],
+      },
+      shot: null,
+      status: "In development, not released yet",
+      body: "A round is about six minutes, then the sides swap, and bots fill every empty seat. The rig breaks in parts: engine, tyres, tank and hull each fail separately, and the crew repairs them on the move. Raiders shoot from bikes and cars, hook the rig with harpoon cables, or leap aboard.",
+      capabilities: [
+        "Three forks in the road, so eight possible runs",
+        "Time of day changes, and a dust storm can cut sight to 30 to 50 metres",
+        "A plain-code simulation at 60 steps a second, with no engine physics",
+        "Bots with play styles and human-like reaction delays, also used to measure balance",
+      ],
+      stack: ["Godot", "GDScript", "Blender", "Python"],
+      link: null as { href: string; label: string; note: string } | null,
+      source: null as string | null,
+    },
+    {
+      id: "kosh",
+      short: "A long-term portfolio companion",
       name: "Kosh",
       tagline: "A long-term portfolio companion for Indian markets",
       // Captured from the app running on its seeded demo fixtures, never real holdings.
@@ -226,6 +256,8 @@ export const projects = {
       source: null as string | null,
     },
     {
+      id: "pramana",
+      short: "Indian history with the evidence attached",
       name: "Pramāṇa",
       tagline: "Indian history, with the evidence attached",
       shot: {
@@ -246,6 +278,8 @@ export const projects = {
       source: "https://github.com/ChaitanyaVootla/pramana" as string | null,
     },
     {
+      id: "sidedock",
+      short: "Bring your own agent to any app",
       name: "sidedock",
       tagline: "Let your users bring their own AI agent into your app",
       // The landing page, captured in its dark theme. The page itself is copied
@@ -271,8 +305,18 @@ export const projects = {
       source: "https://github.com/ChaitanyaVootla/sidedock" as string | null,
     },
     {
+      id: "sadak",
+      short: "Indian traffic, simulated",
       name: "Sadak",
+      fresh: true,
       tagline: "Traffic simulation for Indian roads",
+      reel: {
+        src: "/media/sadak/reel.mp4",
+        poster: "/media/sadak/poster.webp",
+        label: "Sadak: a motorbike filters up the inside of a queue, an unmarked junction knots up and clears, and a signalised crossing turns green at night",
+        caption: "From the viewer, with traffic turned up and one shot sped up",
+        clips: [{ src: "/media/sadak/seat.mp4", label: "A motorbike rider's view through a busy junction at golden hour", caption: "From the rider’s seat" }],
+      },
       // A real frame from the viewer. The app is built and deployed from its own
       // repository, not with this site.
       shot: {
@@ -281,7 +325,7 @@ export const projects = {
         caption: "A signalised crossing in the viewer",
       },
       status: "Live, runs in your browser",
-      body: "Drivers here do not keep to lanes. Each one looks for a gap, with its own reaction time, patience and nerve, so bikes filter, autos cut in and junctions knot up and untangle by themselves. Pick a road, watch it in 3D, then sit in any driver's seat, or change how people drive and run it again.",
+      body: "Drivers here do not keep to lanes. Each one looks for a gap, with its own reaction time, patience and nerve, so bikes filter, autos cut in, and junctions knot up and often untangle by themselves. Pick a road, watch it in 3D, then sit in any driver's seat, or change how people drive and run it again.",
       capabilities: [
         "14 scenarios, from a signalised crossing to a chowk with no lines or signals",
         "Ten vehicle types and pedestrians, all modelled in code",
@@ -298,7 +342,7 @@ export const projects = {
 
 export const stack = {
   eyebrow: "The stack",
-  heading: "What I reach for, by area.",
+  heading: "What I reach for.",
   groups: [
     {
       title: "Agent stack",
@@ -309,7 +353,7 @@ export const stack = {
         "Tool contracts",
         "Eval harnesses",
         "Embeddings · vector search",
-        "Observability & traces",
+        "Observability and traces",
       ],
     },
     {
@@ -346,10 +390,31 @@ export const machine = {
   ],
 } as const;
 
+// How the head at the top of the page was made, and who to thank for it.
+export const made = {
+  eyebrow: "The head",
+  heading: "Made from eleven photos.",
+  lede: "The person at the top of this page is a 3D model of me, drawn live in your browser. It is not a video, and nobody recorded those lines.",
+  photo: "One of the eleven. Sikkim, 2022.",
+  model: "The model in the same sun, fitted to all eleven.",
+  parts: [
+    { title: "Shape", body: "An open face model, matched to ten of the photographs at 478 points in each and to the outline of the eleventh, a side view, then bent the last millimetre to fit." },
+    { title: "Skin", body: "Light goes in, spreads under the surface and comes out tinted, further for red than for blue. Turn on “Light in skin” to see only that." },
+    { title: "Hair", body: "About seventy thousand strands on the head, and about twenty thousand more for the beard, brows and lashes." },
+    { title: "Speech", body: "The voice is synthetic, and it is not a copy of mine. Every sound is timed, and the lips start each shape a little early, as people do." },
+  ],
+  credits: [
+    { name: "ICT-FaceKit", href: "https://github.com/ICT-VGL/ICT-FaceKit", note: "face model, MIT" },
+    { name: "MediaPipe", href: "https://github.com/google-ai-edge/mediapipe", note: "face landmarks, Apache 2.0" },
+    { name: "Kokoro", href: "https://huggingface.co/hexgrad/Kokoro-82M", note: "voice, Apache 2.0" },
+    { name: "three.js", href: "https://threejs.org", note: "WebGL, MIT" },
+  ],
+} as const;
+
 export const nav = [
-  { href: "#work", label: "Work" },
-  { href: "#timeline", label: "Timeline" },
-  { href: "#agents", label: "Agents" },
   { href: "#projects", label: "Projects" },
+  { href: "#work", label: "Work" },
+  { href: "#agents", label: "Agents" },
+  { href: "#timeline", label: "Timeline" },
   { href: "#stack", label: "Stack" },
 ] as const;

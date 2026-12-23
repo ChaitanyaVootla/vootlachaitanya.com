@@ -54,14 +54,16 @@ forever="public, max-age=31536000, immutable"
 sync "$forever" --exclude "*" --include "_next/static/*.woff2" --content-type "font/woff2"
 sync "$forever" --exclude "*" --include "_next/static/*" --exclude "*.woff2"
 
-# 2. Images and the resume keep their names when they change, so the cache is short.
-#    WebP goes first with an explicit type: the AWS CLI on Windows does not
-#    know the extension and would upload it as binary/octet-stream.
+# 2. Images, clips, the 3D head and the resume keep their names when they change, so the
+#    cache is short. WebP, the voice and the jacket go first with an explicit type: the AWS
+#    CLI on Windows does not know those extensions and would upload them as binary/octet-stream.
 media="public, max-age=3600, s-maxage=86400"
-sync "$media" --exclude "*" --include "images/*.webp" --content-type "image/webp"
+sync "$media" --exclude "*" --include "images/*.webp" --include "head/*.webp" --include "media/*.webp" --content-type "image/webp"
+sync "$media" --exclude "*" --include "head/*.m4a" --content-type "audio/mp4"
+sync "$media" --exclude "*" --include "head/*.glb" --content-type "model/gltf-binary"
 sync "$media" \
-  --exclude "*" --include "images/*" --include "*.pdf" --include "*.svg" --include "*.ico" \
-  --exclude "_next/static/*" --exclude "*.webp"
+  --exclude "*" --include "images/*" --include "head/*" --include "media/*" --include "*.pdf" --include "*.svg" --include "*.ico" \
+  --exclude "_next/static/*" --exclude "*.webp" --exclude "*.m4a" --exclude "*.glb"
 
 # 3. Text for agents and crawlers. The type and charset are set by hand:
 #    S3 does not know .md, and without a charset the dashes turn to mojibake.
@@ -77,7 +79,7 @@ sync "public, max-age=300, s-maxage=86400" \
 
 # 5. Everything else: pages and the data Next.js writes next to each page.
 sync "$short" \
-  --exclude "_next/static/*" --exclude "images/*" --exclude "*.pdf" --exclude "*.svg" --exclude "*.ico" \
+  --exclude "_next/static/*" --exclude "images/*" --exclude "head/*" --exclude "media/*" --exclude "*.pdf" --exclude "*.svg" --exclude "*.ico" \
   --exclude "*.md" --exclude "llms.txt" --exclude "llms-full.txt" --exclude "robots.txt" \
   --exclude "opengraph-image" --exclude "twitter-image"
 

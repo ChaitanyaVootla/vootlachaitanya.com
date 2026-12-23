@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 // responsive, so it simply lays itself out for whatever width the frame has.
 // (An earlier version rendered it at 1440px and scaled it down with a CSS
 // transform, which made the text small and soft.)
-export function LivePreview({ url, host, title }: { url: string; host: string; title: string }) {
+export function LivePreview({ url, host, title, poster }: { url: string; host: string; title: string; poster: string }) {
   const view = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [active, setActive] = useState(false);
@@ -14,6 +14,8 @@ export function LivePreview({ url, host, title }: { url: string; host: string; t
   useEffect(() => {
     const el = view.current;
     if (!el) return;
+    // The other site only lets this domain embed it. Anywhere else, such as a local copy, the picture stays.
+    if (!/(^|\.)vootlachaitanya\.com$/.test(window.location.hostname)) return;
 
     // Only start loading the other site once the reader is getting close.
     const visible = new IntersectionObserver(
@@ -57,9 +59,7 @@ export function LivePreview({ url, host, title }: { url: string; host: string; t
         </a>
       </div>
       <div ref={view} className="browser__view" onMouseLeave={() => setActive(false)}>
-        <div className="browser__placeholder" aria-hidden="true">
-          <span>{host}</span>
-        </div>
+        <img className="browser__poster" src={poster} alt="" width={1350} height={930} loading="lazy" />
         {near && (
           <iframe
             src={url}
@@ -70,7 +70,7 @@ export function LivePreview({ url, host, title }: { url: string; host: string; t
             tabIndex={active ? 0 : -1}
           />
         )}
-        {!active && (
+        {near && !active && (
           <button type="button" className="browser__cover" onClick={() => setActive(true)}>
             <span>Click to interact</span>
           </button>

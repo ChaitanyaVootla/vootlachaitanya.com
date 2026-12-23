@@ -1,12 +1,14 @@
 import { AgentKit } from "@/components/agent-kit";
 import { Arrow } from "@/components/arrow";
-import { PostList } from "@/components/blog";
 import { CopyEmail } from "@/components/copy-email";
 import { LivePreview } from "@/components/live-preview";
+import { Captions, HeadSlot, Lit, ProjectIndex, SitterNote, SpeakButton, ViewSwitch } from "@/components/narrator";
+import { Reel } from "@/components/reel";
+import { Backdrop, Screens, type Screen } from "@/components/screens";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { blogPath, getPosts, postPath, type Post } from "@/lib/blog";
+import { blogPath, formatDate, getPosts, postPath, type Post } from "@/lib/blog";
 import { agentPrompt } from "@/lib/llms";
-import { agents, career, contact, facts, focus, machine, nav, projects, site, stack, writing } from "@/lib/site";
+import { agents, career, contact, focus, machine, made, nav, projects, site, stack, writing } from "@/lib/site";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -24,122 +26,164 @@ const profileJsonLd = {
   mainEntity: { "@id": `${site.url}/#person` },
 };
 
-function SectionHead({ index, label }: { index: number; label: string }) {
+/** Keeps words like "org-level" on one line. */
+const unbroken = (text: string) => text.split(/(\S+-\S+)/).map((part, i) => (i % 2 ? <span key={i} className="unbroken">{part}</span> : part));
+
+// The head before the live one takes over, and for browsers that cannot draw it.
+const still = { dark: "/head/still-dark.webp", light: "/head/still-light.webp" };
+
+// The two project shapes in lib/site.ts, brought to one.
+const { lead, featured, others } = projects;
+const pick = <Id extends (typeof others)[number]["id"]>(id: Id) => others.find((other) => other.id === id) as Extract<(typeof others)[number], { id: Id }>;
+const pieces = [
+  lead,
+  pick("warhaul"),
+  pick("sadak"),
+  { ...featured, tagline: "Movies and TV, and what to watch next", shot: null, link: { href: featured.url, label: featured.host, note: "open to everyone" } },
+  pick("kosh"),
+  pick("pramana"),
+  pick("sidedock"),
+];
+type Piece = (typeof pieces)[number];
+
+// The hero's screens, new projects first. He names them in the introduction, and "said" is the word that brings each one up.
+const said: Record<Piece["id"], string> = { cue: "faeth", warhaul: "desert", sadak: "traffic", moviebrowser: "film", kosh: "portfolio", pramana: "history", sidedock: "bring" };
+const loops: Partial<Record<Piece["id"], string>> = { warhaul: "/media/warhaul", sadak: "/media/sadak" };
+const screens: Screen[] = [...pieces].sort((a, b) => Number("fresh" in b) - Number("fresh" in a)).map((piece) => {
+  const { id, short } = piece, film = loops[id], shot = `/images/shots/${id}`;
+  const picture = film ? { thumb: `${film}/poster-800.webp`, image: `${film}/back.webp`, loop: `${film}/back.mp4` } : id === "moviebrowser" ? { thumb: "/media/moviebrowser.webp", image: "/media/moviebrowser.webp" } : { thumb: `${shot}-800.webp`, image: `${shot}-1600.webp` };
+  return { id, name: id === "moviebrowser" ? "Movie Browser" : piece.name, line: short, said: said[id], fresh: "fresh" in piece, ...picture };
+});
+
+// Every tool the projects name, with the number of projects that use it, most used first.
+const uses = new Map<string, number>();
+for (const tool of pieces.flatMap((piece) => [...piece.stack])) uses.set(tool, (uses.get(tool) ?? 0) + 1);
+const tools = [...uses].sort((a, b) => b[1] - a[1]);
+const inWords = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+const seconds: Record<Piece["id"], number> = { cue: 13, warhaul: 9, sadak: 11, moviebrowser: 10, kosh: 8, pramana: 10, sidedock: 10 };
+
+function Media({ piece }: { piece: Piece }) {
+  if (piece.id === "moviebrowser") return <LivePreview url={featured.url} host={featured.host} title={`Live preview of ${featured.name}`} poster="/media/moviebrowser.webp" />;
+  if ("reel" in piece) {
+    const { reel } = piece;
+    return (
+      <>
+        <figure className="piece__figure">
+          <Reel src={reel.src} poster={reel.poster} label={reel.label} />
+          <figcaption>{reel.caption}</figcaption>
+        </figure>
+        <div className="piece__clips">
+          {reel.clips.map((clip) => (
+            <figure key={clip.src} className="piece__figure">
+              <Reel src={clip.src} label={clip.label} />
+              <figcaption>{clip.caption}</figcaption>
+            </figure>
+          ))}
+          {piece.shot && <Shot shot={piece.shot} small />}
+        </div>
+      </>
+    );
+  }
+  return piece.shot ? <Shot shot={piece.shot} /> : null;
+}
+
+function Shot({ shot, small = false }: { shot: { src: string; alt: string; caption: string }; small?: boolean }) {
   return (
-    <header className="section__head">
-      <p className="eyebrow">
-        <span className="eyebrow__num">{pad(index)}</span>
-        <span>{label}</span>
-      </p>
-    </header>
+    <figure className="piece__figure">
+      <a href={`${shot.src}-2400.webp`} target="_blank" rel="noopener" aria-label={`${shot.caption}, full size`}>
+        <img
+          src={`${shot.src}-1600.webp`}
+          srcSet={`${shot.src}-800.webp 800w, ${shot.src}-1600.webp 1600w, ${shot.src}-2400.webp 2400w`}
+          sizes={small ? "(max-width: 48rem) 94vw, 30vw" : "(max-width: 62rem) 94vw, 62vw"}
+          width={2400}
+          height={1500}
+          alt={shot.alt}
+          loading="lazy"
+          decoding="async"
+        />
+      </a>
+      <figcaption>{shot.caption}</figcaption>
+    </figure>
   );
 }
 
-type Entry = typeof projects.lead | (typeof projects.others)[number];
+// A project with a long series shows its latest parts and leaves the rest to the blog.
+const shownPosts = 2;
 
-// One project: its details, then a full-width browser frame with a screenshot.
-function ProjectEntry({ other, first = false, posts = [] }: { other: Entry; first?: boolean; posts?: Post[] }) {
+function ProjectPiece({ piece, posts }: { piece: Piece; posts: Post[] }) {
   return (
-    <div className={first ? "project-next project-next--first" : "project-next"}>
-      <div className="wrap section__grid section__grid--plain">
-        <div className="section__body">
-          <div className="project reveal">
-            <div className="project__main">
-              <p className="status">
-                {/* Pulsing dot: deployed and running. Hollow dot: not online yet. */}
-                <span className={other.link ? "live-dot" : "live-dot live-dot--idle"} aria-hidden="true" />
-                {other.status}
-              </p>
-              <h3 className="project__name">{other.name}</h3>
-              <p className="project__tagline">{other.tagline}</p>
-              <p className="project__body">{other.body}</p>
-              {posts.length > 0 && (
-                <ul className="project__posts">
-                  {posts.map((post) => (
-                    <li key={post.slug}>
-                      <a href={postPath(post.slug)}>
-                        <span>Write-up</span>
-                        {post.title}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {(other.link || other.source) && (
-                <div className="actions">
-                  {other.link && (
-                    <a className="btn" href={other.link.href} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={other.name} data-event-target="site">
-                      Visit site
-                      <Arrow dir="up-right" />
-                    </a>
-                  )}
-                  {other.source && (
-                    <a className="btn btn--ghost" href={other.source} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={other.name} data-event-target="github">
-                      GitHub
-                      <Arrow dir="up-right" />
-                    </a>
-                  )}
-                  {other.link && <span className="project__note">{other.link.note}</span>}
-                </div>
-              )}
+    <Lit light={piece.id} id={piece.id} className="piece">
+      <header className="piece__head">
+        <h3 className="piece__name">{piece.name}</h3>
+        <p className="piece__tagline">{piece.tagline}</p>
+      </header>
+      <Media piece={piece} />
+      <div className="piece__text">
+        <div>
+          <p className="piece__body">{piece.body}</p>
+          {posts.length > 0 && (
+            <div className="project__posts">
+              <p>{posts.length > 1 ? "Write-ups" : "Write-up"}</p>
+              <ul>
+                {posts.slice(0, shownPosts).map((post) => (
+                  <li key={post.slug}>
+                    <a href={postPath(post.slug)}>{post.title}</a>
+                  </li>
+                ))}
+                {posts.length > shownPosts && (
+                  <li>
+                    <a href={blogPath}>All {posts.length} on the blog</a>
+                  </li>
+                )}
+              </ul>
             </div>
-            <div className="project__side">
-              <ul className="ticks">
-                {other.capabilities.map((capability) => (
+          )}
+        </div>
+        <dl className="piece__facts">
+          <div>
+            <dt>Status</dt>
+            <dd>{piece.status}</dd>
+          </div>
+          <div>
+            <dt>Good to know</dt>
+            <dd>
+              <ul>
+                {piece.capabilities.map((capability) => (
                   <li key={capability}>{capability}</li>
                 ))}
               </ul>
-              <ul className="chips" aria-label="Stack">
-                {other.stack.map((tech) => (
-                  <li key={tech}>{tech}</li>
-                ))}
-              </ul>
-            </div>
+            </dd>
           </div>
-        </div>
+          <div>
+            <dt>Built with</dt>
+            <dd>{piece.stack.join(", ")}</dd>
+          </div>
+        </dl>
       </div>
-
-      <figure className="wrap project__preview shot reveal">
-        <div className="browser">
-          <div className="browser__bar">
-            <span className="browser__dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="browser__url">{other.link ? other.link.label : other.name}</span>
-            <a
-              className="browser__open"
-              href={`${other.shot.src}-2400.webp`}
-              target="_blank"
-              rel="noopener"
-            >
-              Full size
-              <Arrow dir="up-right" />
-            </a>
-          </div>
-          <img
-            src={`${other.shot.src}-1600.webp`}
-            srcSet={`${other.shot.src}-800.webp 800w, ${other.shot.src}-1600.webp 1600w, ${other.shot.src}-2400.webp 2400w`}
-            sizes="(max-width: 90rem) 94vw, 1344px"
-            width={2400}
-            height={1500}
-            alt={other.shot.alt}
-            loading="lazy"
-            decoding="async"
-          />
-        </div>
-        <figcaption>{other.shot.caption}</figcaption>
-      </figure>
-    </div>
+      <div className="actions">
+        <SpeakButton line={piece.id} label={`Hear it from me (${seconds[piece.id]} s)`} className="speak--inline" />
+        {piece.link && (
+          <a className="btn btn--ghost" href={piece.link.href} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={piece.name} data-event-target="site">
+            Visit {piece.link.label}
+            <Arrow dir="up-right" />
+          </a>
+        )}
+        {piece.source && (
+          <a className="btn btn--ghost" href={piece.source} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={piece.name} data-event-target="github">
+            GitHub
+            <Arrow dir="up-right" />
+          </a>
+        )}
+        {piece.link && <span className="piece__note">{piece.link.note}</span>}
+      </div>
+      <Captions only={piece.id} className="captions--inline" />
+    </Lit>
   );
 }
 
 export default function Home() {
-  const { axis, spans } = career;
-  const tmb = projects.featured;
-  const range = axis.end - axis.start;
-  const ticks = Array.from({ length: range / 2 }, (_, i) => axis.start + i * 2);
+  const { spans } = career;
   // Rendered at build time; the open-ended bar runs to "now" as of the last deploy.
   const today = new Date();
   const now = today.getFullYear() + today.getMonth() / 12;
@@ -151,9 +195,6 @@ export default function Home() {
   const newest = latest[0];
   const about = (name: string) => posts.filter((post) => post.projects.includes(name));
   const links = [{ href: blogPath, label: "Blog" }, ...nav];
-  // Section numbers stay consecutive whether or not the blog section is shown.
-  let section = 0;
-  const nextSection = () => ++section;
 
   return (
     <>
@@ -199,7 +240,8 @@ export default function Home() {
 
       <main id="main">
         <section className="hero" id="top">
-          <div className="wrap">
+          <Backdrop screens={screens} />
+          <div className="wrap hero__wrap">
             {newest && (
               <a className="latest" href={postPath(newest.slug)} data-event="latest-post" data-event-post={newest.slug}>
                 <span className="latest__tag">New on the blog</span>
@@ -207,39 +249,18 @@ export default function Home() {
                 <Arrow dir="right" />
               </a>
             )}
-            <p className="hero__kicker">
-              <span className="live-dot" aria-hidden="true" />
-              <span>{site.role}</span>
-              <span className="hero__slash" aria-hidden="true">
-                /
-              </span>
-              <span>{site.company.name}</span>
-            </p>
-
-            <div className="hero__head">
-              <h1 className="hero__name">
-                <span className="hero__line">{site.givenName}</span>
-                <span className="hero__line">
-                  {site.familyName}
-                  <span className="hero__dot" aria-hidden="true">
-                    .
-                  </span>
+            <h1 className="hero__name">
+              <span className="hero__line">{site.givenName}</span>{" "}
+              <span className="hero__line">
+                {site.familyName}
+                <span className="hero__dot" aria-hidden="true">
+                  .
                 </span>
-              </h1>
-              <figure className="hero__portrait">
-                <img
-                  src={site.portrait.src}
-                  width={799}
-                  height={800}
-                  alt={`Portrait of ${site.name} by a mountain lake in Sikkim`}
-                  fetchPriority="high"
-                />
-                <figcaption>{site.portrait.caption}</figcaption>
-              </figure>
-            </div>
-
-            <div className="hero__grid">
-              <div className="hero__intro">
+              </span>
+            </h1>
+            <HeadSlot className="hero__head" options={{ framing: { height: 50, y: -5.4, turn: -0.12, fade: 0.3 }, smile: 0.22 }} still={still} alt={`A 3D model of ${site.name}`} />
+            <div className="hero__intro">
+              <div className="hero__words">
                 <p className="hero__tagline">
                   Staff engineer at{" "}
                   <a href={site.company.url} target="_blank" rel="noopener">
@@ -247,244 +268,245 @@ export default function Home() {
                   </a>
                   , where I build AI agents for clinical trials. Most of the work is the harness around the model.
                 </p>
-                <div className="actions">
-                  <a
-                    className="btn btn--lg"
-                    href={`mailto:${site.email}`}
-                    data-event="email-click"
-                    data-event-location="hero"
-                  >
-                    Start a conversation
-                    <Arrow dir="up-right" />
-                  </a>
-                  <a className="btn btn--ghost btn--lg" href="#projects">
-                    See projects
-                    <Arrow dir="down" />
-                  </a>
-                </div>
+                <Captions only="intro" />
               </div>
-              <dl className="facts">
-                {facts.map((fact) => (
-                  <div key={fact.label} className="facts__item">
-                    <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="actions">
+                <SpeakButton line="intro" label="Let me introduce myself" tour className="btn--lg" />
+                <a className="btn btn--ghost btn--lg hero__see" href="#projects">
+                  See projects
+                  <Arrow dir="down" />
+                </a>
+              </div>
+            </div>
+            <p className="hero__note">
+              <a href="#made">A 3D model of me</a>, with a synthetic voice. <span className="hero__drag">Drag to move the light.</span>
+            </p>
+            <Screens screens={screens} />
+          </div>
+        </section>
+
+        <section className="studio" id="projects">
+          <div className="studio__grid">
+            <div className="sitter">
+              <HeadSlot className="sitter__head" options={{ framing: { height: 45, y: -4.6, turn: -0.14, fade: 0.26 }, smile: 0.2 }} />
+              <SitterNote about={Object.fromEntries(pieces.map((piece) => [piece.id, { name: piece.name.replace(".com", ""), seconds: seconds[piece.id] }]))} />
+            </div>
+            <div className="studio__body">
+              <h2>{projects.heading}</h2>
+              <p className="lede">{projects.lede}</p>
+              <ProjectIndex items={pieces.map((piece) => ({ id: piece.id, name: piece.name.replace(".com", "") }))} />
+              {pieces.map((piece) => (
+                <ProjectPiece key={piece.id} piece={piece} posts={about(piece.name)} />
+              ))}
             </div>
           </div>
         </section>
 
-        {latest.length > 0 && (
-          <section className="section" id="blog">
-            <div className="wrap section__grid">
-              <SectionHead index={nextSection()} label={writing.latest} />
-              <div className="section__body">
-                <h2 className="reveal">{writing.heading}</h2>
-                <PostList posts={latest} level="h3" />
-                <div className="actions writing__more reveal">
-                  <a className="btn btn--ghost" href={blogPath}>
-                    All posts
+        <section className="section" id="work" aria-label={focus.eyebrow}>
+          <div className="wrap">
+            <div className="opener">
+              <h2>{focus.heading}</h2>
+              <p className="lede">{focus.lede}</p>
+            </div>
+            {/* Each layer rests on the wider one below it. */}
+            <ol className="strata">
+              {focus.items.map((item) => (
+                <li key={item.title}>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section className="section" id="agents" aria-label={agents.eyebrow}>
+          <div className="wrap">
+            {/* The loop runs around the heading, clockwise from the top left. */}
+            <div className="circuit">
+              <div className="circuit__middle">
+                <h2>{agents.heading}</h2>
+                <p className="lede">{agents.lede}</p>
+              </div>
+              <ol className="circuit__steps" aria-label="The loop">
+                {agents.loop.map((step, i) => (
+                  <li key={step} style={{ "--i": i } as React.CSSProperties}>
+                    {step}
+                  </li>
+                ))}
+              </ol>
+              <span className="circuit__run" aria-hidden="true" />
+            </div>
+            <ul className="tenets">
+              {agents.beliefs.map((belief) => (
+                <li key={belief.title}>
+                  <h3>{belief.title}</h3>
+                  <p>{belief.body}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section className="section years" id="timeline" aria-label={career.eyebrow}>
+          <div className="wrap">
+            <h2>{career.heading}</h2>
+            {/* Every block is as long as the job was. The last one runs off the page, since it is still going. */}
+            <ol className="years__list" style={{ gridTemplateColumns: spans.map((span) => `${((span.to ?? now) - span.from).toFixed(2)}fr`).join(" ") }}>
+              {spans.map((span) => (
+                <li key={span.org} data-kind={span.kind} style={{ "--years": ((span.to ?? now) - span.from).toFixed(2) } as React.CSSProperties}>
+                  <span className="years__block" aria-hidden="true">
+                    {Math.floor(span.from)}
+                  </span>
+                  <div className="years__text">
+                    <h3>{span.org}</h3>
+                    <p className="years__role">
+                      {span.role}, {span.period.replace(" — ", " to ").replace("Now", "now")}
+                    </p>
+                    <p>{span.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {newest && (
+          <section className="section" id="blog" aria-label={writing.latest}>
+            <div className="wrap">
+              <div className="opener opener--row">
+                <h2>{writing.heading}</h2>
+                <a className="btn btn--ghost" href={blogPath}>
+                  All posts
+                  <Arrow dir="right" />
+                </a>
+              </div>
+              <div className="press">
+                <a className="press__lead" href={postPath(newest.slug)}>
+                  <span className="press__when">
+                    New, <time dateTime={newest.date}>{formatDate(newest.date)}</time>
+                  </span>
+                  <h3>{unbroken(newest.title)}</h3>
+                  <p>{newest.description}</p>
+                  <span className="press__go">
+                    Read it, {newest.readingMinutes} min
                     <Arrow dir="right" />
-                  </a>
-                </div>
+                  </span>
+                </a>
+                <ol className="press__rest">
+                  {latest.slice(1).map((post) => (
+                    <li key={post.slug}>
+                      <a href={postPath(post.slug)}>
+                        <span className="press__when">
+                          <time dateTime={post.date}>{formatDate(post.date)}</time>, {post.readingMinutes} min
+                        </span>
+                        <h3>{unbroken(post.title)}</h3>
+                        <p>{post.description}</p>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
               </div>
             </div>
           </section>
         )}
-        <section className="section" id="work">
-          <div className="wrap section__grid">
-            <SectionHead index={nextSection()} label={focus.eyebrow} />
-            <div className="section__body">
-              <h2 className="reveal">{focus.heading}</h2>
-              <p className="lede reveal">{focus.lede}</p>
-              <ol className="rows">
-                {focus.items.map((item, i) => (
-                  <li key={item.title} className="row reveal">
-                    <span className="row__num" aria-hidden="true">
-                      {pad(i + 1)}
-                    </span>
-                    <h3 className="row__title">{item.title}</h3>
-                    <p className="row__body">{item.body}</p>
-                  </li>
-                ))}
-              </ol>
 
+        <section className="section" id="stack" aria-label={stack.eyebrow}>
+          <div className="wrap">
+            <div className="opener">
+              <h2>{stack.heading}</h2>
+              <p className="lede">The bigger the word, the more of the {inWords[pieces.length]} projects above use it.</p>
             </div>
+            <ul className="tools">
+              {tools.map(([tool, uses]) => (
+                <li key={tool} data-uses={uses} title={`${uses} of ${pieces.length} projects`}>
+                  {tool}
+                </li>
+              ))}
+            </ul>
+            <dl className="areas">
+              {stack.groups.map((group) => (
+                <div key={group.title}>
+                  <dt>{group.title}</dt>
+                  <dd>{group.items.map((item) => item.replace(" · ", " and ")).join(", ")}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </section>
 
-        <section className="section" id="timeline">
-          <div className="wrap section__grid">
-            <SectionHead index={nextSection()} label={career.eyebrow} />
-            <div className="section__body">
-              <h2 className="reveal">{career.heading}</h2>
-              <div className="trace">
-                <div className="trace__axis" aria-hidden="true">
-                  <span className="trace__axis-label">span</span>
-                  <div className="trace__ticks">
-                    {ticks.map((year) => (
-                      <span key={year}>{year}</span>
-                    ))}
-                  </div>
-                </div>
-                <ol className="trace__rows">
-                  {spans.map((span) => {
-                    const end = span.to ?? now;
-                    const left = ((span.from - axis.start) / range) * 100;
-                    const width = ((end - span.from) / range) * 100;
-                    return (
-                      <li key={span.org} className={`span span--${span.kind}`}>
-                        <div className="span__meta">
-                          <h3>{span.org}</h3>
-                          <p>{span.role}</p>
-                          <p className="span__period">{span.period}</p>
-                        </div>
-                        <div className="span__lane" aria-hidden="true">
-                          <div
-                            className="span__bar"
-                            style={{ left: `${left.toFixed(2)}%`, width: `${width.toFixed(2)}%` }}
-                          />
-                        </div>
-                        <p className="span__body">{span.body}</p>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
+        <section className="section" id="made" aria-label={made.eyebrow}>
+          <div className="wrap made">
+            <div className="made__words">
+              <h2>{made.heading}</h2>
+              <p className="lede">{made.lede}</p>
+              <ViewSwitch />
             </div>
+            <div className="made__pair">
+              <figure>
+                <img src={site.portrait.src} width={799} height={800} alt={`Photograph of ${site.name} by a mountain lake in Sikkim`} loading="lazy" decoding="async" />
+                <figcaption>{made.photo}</figcaption>
+              </figure>
+              <figure>
+                <HeadSlot className="made__head" options={{ framing: { height: 50, x: 1.4, y: 4.6, turn: 0.22, fade: 0 }, rig: "sikkim", smile: 0 }} still={still} alt={`3D model of ${site.name}`} />
+                <figcaption>
+                  {made.model} <span className="hero__drag">Drag to move it.</span>
+                </figcaption>
+              </figure>
+            </div>
+            <dl className="made__parts">
+              {made.parts.map((part) => (
+                <div key={part.title}>
+                  <dt>{part.title}</dt>
+                  <dd>{part.body}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="made__credits">
+              Built on{" "}
+              {made.credits.map((credit, i) => (
+                <span key={credit.name}>
+                  <a href={credit.href} target="_blank" rel="noopener">
+                    {credit.name}
+                  </a>{" "}
+                  ({credit.note}){i < made.credits.length - 1 ? ", " : "."}
+                </span>
+              ))}
+            </p>
           </div>
         </section>
 
-        <section className="section" id="agents">
-          <div className="wrap section__grid">
-            <SectionHead index={nextSection()} label={agents.eyebrow} />
-            <div className="section__body">
-              <h2 className="reveal">{agents.heading}</h2>
-              <p className="lede reveal">{agents.lede}</p>
-
-              <div className="loop reveal">
-                <ol className="loop__steps" aria-label="The loop">
-                  {agents.loop.map((step, i) => (
-                    <li key={step} style={{ "--i": i } as React.CSSProperties}>
-                      <span className="loop__num">{pad(i + 1)}</span>
-                      <span className="loop__label">{step}</span>
-                    </li>
-                  ))}
-                </ol>
-                <div className="loop__return" aria-hidden="true">
-                  <svg viewBox="0 0 12 12" width="12" height="12">
-                    <path d="M6 11V2M2 6l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                  </svg>
-                </div>
-              </div>
-
-              <ul className="beliefs">
-                {agents.beliefs.map((belief, i) => (
-                  <li key={belief.title} className="belief reveal">
-                    <span className="belief__num" aria-hidden="true">
-                      {pad(i + 1)}
-                    </span>
-                    <h3>{belief.title}</h3>
-                    <p>{belief.body}</p>
+        <section className="section machine" id="for-ai" aria-label={machine.eyebrow}>
+          <div className="wrap machine__grid">
+            <div>
+              <h2 className="machine__heading">{machine.heading}</h2>
+              <p className="lede">{machine.lede}</p>
+              <ul className="machine__files">
+                {machine.files.map((file) => (
+                  <li key={file.href}>
+                    <a href={file.href} title={file.note}>
+                      {file.href}
+                    </a>
                   </li>
                 ))}
               </ul>
             </div>
+            <AgentKit prompt={agentPrompt()} markdownUrl="/index.md" />
           </div>
         </section>
 
-        <section className="section" id="projects">
-          <div className="wrap section__grid">
-            <SectionHead index={nextSection()} label={projects.eyebrow} />
-            <div className="section__body">
-              <h2 className="reveal">{projects.heading}</h2>
-              <p className="lede reveal">{projects.lede}</p>
-
-            </div>
-          </div>
-          <ProjectEntry other={projects.lead} first posts={about(projects.lead.name)} />
-          <div className="project-next">
-            <div className="wrap section__grid section__grid--plain">
-              <div className="section__body">
-                <div className="project reveal">
-                  <div className="project__main">
-                    <p className="status">
-                      <span className="live-dot" aria-hidden="true" />
-                      {tmb.status}
-                    </p>
-                    <h3 className="project__name">{tmb.name}</h3>
-                    <p className="project__body">{tmb.body}</p>
-                    <div className="actions">
-                      <a className="btn" href={tmb.url} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={tmb.name} data-event-target="site">
-                        Visit site
-                        <Arrow dir="up-right" />
-                      </a>
-                      <a className="btn btn--ghost" href={tmb.source} target="_blank" rel="noopener" data-event="outbound-project" data-event-project={tmb.name} data-event-target="github">
-                        GitHub
-                        <Arrow dir="up-right" />
-                      </a>
-                    </div>
-                  </div>
-                  <div className="project__side">
-                    <ul className="ticks">
-                      {tmb.capabilities.map((capability) => (
-                        <li key={capability}>{capability}</li>
-                      ))}
-                    </ul>
-                    <ul className="chips" aria-label="Stack">
-                      {tmb.stack.map((tech) => (
-                        <li key={tech}>{tech}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="wrap project__preview reveal">
-              <LivePreview url={tmb.url} host={tmb.host} title={`Live preview of ${tmb.name}`} />
-            </div>
-          </div>
-          {projects.others.map((other) => (
-            <ProjectEntry key={other.name} other={other} posts={about(other.name)} />
-          ))}
-        </section>
-
-        <section className="section" id="stack">
-          <div className="wrap section__grid">
-            <SectionHead index={nextSection()} label={stack.eyebrow} />
-            <div className="section__body">
-              <h2 className="reveal">{stack.heading}</h2>
-              <div className="stack">
-                {stack.groups.map((group) => (
-                  <div key={group.title} className="stack__group reveal">
-                    <h3>
-                      {group.title}
-                      <span aria-hidden="true">{pad(group.items.length)}</span>
-                    </h3>
-                    <ul>
-                      {group.items.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="section" id="contact">
-          <div className="wrap section__grid">
-            <SectionHead index={nextSection()} label={contact.eyebrow} />
-            <div className="section__body">
-              <h2 className="contact__heading reveal">{contact.heading}</h2>
+        <section className="section finale" id="contact" aria-label={contact.eyebrow}>
+          <div className="wrap">
+            <div className="contact">
+              <HeadSlot className="contact__head" options={{ framing: { height: 46, y: -4, turn: 0.16, fade: 0.3 }, smile: 0.75 }} />
+              <h2 className="contact__heading">{contact.heading}</h2>
               <a className="contact__email reveal" href={`mailto:${site.email}`} data-event="email-click" data-event-location="contact">
                 <span>{site.email}</span>
                 <Arrow dir="up-right" />
               </a>
               <div className="contact__row reveal">
                 <CopyEmail email={site.email} />
+                <SpeakButton line="contact" label="Hear me say it" className="btn--ghost" />
                 <ul className="contact__links">
                   <li>
                     <a href={site.phone.href} data-event="phone-click">{site.phone.display}</a>
@@ -504,29 +526,6 @@ export default function Home() {
                   </li>
                 </ul>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="section machine" id="for-ai">
-          <div className="wrap section__grid">
-            <SectionHead index={nextSection()} label={machine.eyebrow} />
-            <div className="section__body">
-              <h2 className="machine__heading reveal">{machine.heading}</h2>
-              <p className="lede reveal">{machine.lede}</p>
-              <div className="reveal">
-                <AgentKit prompt={agentPrompt()} markdownUrl="/index.md" />
-              </div>
-              <ul className="machine__files reveal">
-                {machine.files.map((file) => (
-                  <li key={file.href}>
-                    <a href={file.href}>
-                      <span className="machine__path">{file.href}</span>
-                      <span className="machine__note">{file.note}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
             </div>
           </div>
         </section>
